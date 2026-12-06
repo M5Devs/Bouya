@@ -19,28 +19,42 @@
 
 #include "process/EmulatorRunner.h"
 
+#include <QDateTime>
 #include <QFile>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
 
 /**
  * Writes an executable stub that answers the capability probes the runner
- * uses ("-netdev help" / "-device help") without being a real emulator.
+ * uses ("-accel help", "-netdev help" and "-device help") without being a
+ * real emulator.  Every invocation is appended to *logPath* when non-empty so
+ * a test can count how often the core was spawned.
  */
-static QString writeStubEmulator(const QTemporaryDir &dir, bool withNineP)
+static QString writeStubEmulator(const QTemporaryDir &dir, bool withNineP,
+                                 const QString &accelerators =
+                                     QStringLiteral("tcg"),
+                                 const QString &logPath = QString())
 {
     const QString path = dir.filePath(QStringLiteral("vaplayer-core-stub"));
     const QString devices = withNineP
         ? QStringLiteral("name \"virtio-9p-pci\", bus PCI, alias \"virtio-9p\"\n")
         : QStringLiteral("name \"virtio-gpu-pci\", bus PCI\n");
 
-    const QString script = QStringLiteral(
+    QString script = QStringLiteral(
         "#!/bin/sh\n"
         "case \"$1\" in\n"
+        "  -accel) printf '%1';;\n"
         "  -netdev) echo \"user\";;\n"
-        "  -device) printf '%1';;\n"
+        "  -device) printf '%2';;\n"
         "esac\n"
-        "exit 0\n").arg(devices);
+        "exit 0\n").arg(accelerators, devices);
+
+    if (!logPath.isEmpty()) {
+        script.replace(QStringLiteral("#!/bin/sh\n"),
+                       QStringLiteral("#!/bin/sh\necho \"$@\" >> '%1'\n")
+                           .arg(logPath));
+    }
 
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
@@ -53,11 +67,34 @@ static QString writeStubEmulator(const QTemporaryDir &dir, bool withNineP)
     return path;
 }
 
+static int countDeviceProbes(const QString &logPath)
+{
+    QFile log(logPath);
+    if (!log.open(QIODevice::ReadOnly | QIODevice::Text))
+        return 0;
+    int count = 0;
+    const QStringList lines =
+        QString::fromUtf8(log.readAll()).split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        if (line.trimmed() == QStringLiteral("-device help"))
+            ++count;
+    }
+    return count;
+}
+
 class TestEmulatorRunner : public QObject
 {
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        // Keep probe caches out of the developer's real settings file.
+        QCoreApplication::setOrganizationName(QStringLiteral("VAPlayerTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("VAPlayerTest"));
+        QSettings().clear();
+    }
+
     void ramAndCpuAppearOnTheCommandLine()
     {
         EmulatorConfig config;
@@ -229,6 +266,170 @@ private slots:
 
         const int smpIndex = args.indexOf(QStringLiteral("-smp"));
         QVERIFY(args.value(smpIndex + 1).toInt() >= 1);
+    }
+
+    void accelerationFallsBackToTcgWithoutHypervisor()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString stub = writeStubEmulator(dir, false, QStringLiteral("tcg\n"));
+
+        QCOMPARE(EmulatorRunner::detectAcceleration(stub),
+                 QStringLiteral("tcg"));
+    }
+
+    void emptyProgramFallsBackToTcg()
+    {
+        QCOMPARE(EmulatorRunner::detectAcceleration(QString()),
+                 QStringLiteral("tcg"));
+    }
+
+    void accelerationBackendAppearsOnTheCommandLine()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString stub = writeStubEmulator(dir, false, QStringLiteral("tcg\n"));
+
+        EmulatorConfig config;
+        config.emulatorPath = stub;
+        EmulatorRunner runner;
+        runner.setConfig(config);
+
+        const QStringList args = runner.buildArguments();
+        const int index = args.indexOf(QStringLiteral("-accel"));
+        QVERIFY(index >= 0);
+        QCOMPARE(args.value(index + 1), QStringLiteral("tcg"));
+        QCOMPARE(runner.accelerationBackend(), QStringLiteral("tcg"));
+    }
+
+    void accelerationUsesKvmWhenDeviceIsAccessible()
+    {
+#ifdef Q_OS_LINUX
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString kvm = dir.filePath(QStringLiteral("kvm"));
+        QFile device(kvm);
+        QVERIFY(device.open(QIODevice::WriteOnly));
+        device.close();
+
+        // QEMU annotates the KVM entry as "kvm (secure)" on some builds.
+        const QString stub = writeStubEmulator(dir, false,
+                                               QStringLiteral("kvm (secure)\ntcg\n"));
+        QCOMPARE(EmulatorRunner::detectAcceleration(stub, kvm),
+                 QStringLiteral("kvm"));
+
+        // The command line must use the same probe, honouring the device
+        // override used by containers and the test suite.
+        qputenv("VAPLAYER_KVM_DEVICE", kvm.toUtf8());
+        EmulatorConfig config;
+        config.emulatorPath = stub;
+        EmulatorRunner runner;
+        runner.setConfig(config);
+        const QStringList args = runner.buildArguments();
+        qunsetenv("VAPLAYER_KVM_DEVICE");
+
+        const int index = args.indexOf(QStringLiteral("-accel"));
+        QVERIFY(index >= 0);
+        QCOMPARE(args.value(index + 1), QStringLiteral("kvm"));
+#else
+        QSKIP("KVM acceleration is Linux-only");
+#endif
+    }
+
+    void accelerationUsesHvfOnMac()
+    {
+#ifdef Q_OS_MACOS
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString stub = writeStubEmulator(dir, false,
+                                               QStringLiteral("hvf\ntcg\n"));
+        QCOMPARE(EmulatorRunner::detectAcceleration(stub),
+                 QStringLiteral("hvf"));
+#else
+        QSKIP("HVF acceleration is macOS-only");
+#endif
+    }
+
+    void accelerationUsesWhpxOnWindows()
+    {
+#ifdef Q_OS_WIN
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString stub = writeStubEmulator(dir, false,
+                                               QStringLiteral("whpx\ntcg\n"));
+        QCOMPARE(EmulatorRunner::detectAcceleration(stub),
+                 QStringLiteral("whpx"));
+#else
+        QSKIP("WHPX acceleration is Windows-only");
+#endif
+    }
+
+    void deviceProbeResultsAreCachedInSettings()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString logPath = dir.filePath(QStringLiteral("calls.log"));
+        const QString stub = writeStubEmulator(dir, true,
+                                               QStringLiteral("tcg\n"),
+                                               logPath);
+
+        EmulatorConfig config;
+        config.emulatorPath = stub;
+        config.sharedFolderPath = QStringLiteral("/tmp/vaplayer-shared");
+
+        {
+            EmulatorRunner runner;
+            runner.setConfig(config);
+            QVERIFY(runner.buildArguments().join(QLatin1Char(' '))
+                        .contains(QStringLiteral("virtio-9p-pci")));
+        }
+        QCOMPARE(countDeviceProbes(logPath), 1);
+
+        // A second runner must reuse the cached device list instead of
+        // spawning the core again.
+        {
+            EmulatorRunner runner;
+            runner.setConfig(config);
+            QVERIFY(runner.buildArguments().join(QLatin1Char(' '))
+                        .contains(QStringLiteral("virtio-9p-pci")));
+        }
+        QCOMPARE(countDeviceProbes(logPath), 1);
+    }
+
+    void deviceProbeCacheIsInvalidatedWhenCoreChanges()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString logPath = dir.filePath(QStringLiteral("calls.log"));
+        const QString stub = writeStubEmulator(dir, true,
+                                               QStringLiteral("tcg\n"),
+                                               logPath);
+
+        EmulatorConfig config;
+        config.emulatorPath = stub;
+        config.sharedFolderPath = QStringLiteral("/tmp/vaplayer-shared");
+
+        {
+            EmulatorRunner runner;
+            runner.setConfig(config);
+            runner.buildArguments();
+        }
+        QCOMPARE(countDeviceProbes(logPath), 1);
+
+        // Replacing the binary changes its fingerprint, so the stale cache
+        // entry must be ignored.
+        QFile core(stub);
+        QVERIFY(core.open(QIODevice::ReadWrite));
+        QVERIFY(core.setFileTime(QDateTime::currentDateTime().addSecs(60),
+                                 QFileDevice::FileModificationTime));
+        core.close();
+
+        {
+            EmulatorRunner runner;
+            runner.setConfig(config);
+            runner.buildArguments();
+        }
+        QCOMPARE(countDeviceProbes(logPath), 2);
     }
 };
 

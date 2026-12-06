@@ -107,9 +107,10 @@ Four suites run:
 
 ## Notes
 
-- The pruned core does not include the user-mode (`slirp`) network backend, so
-  `EmulatorRunner` probes for it and falls back to a socket netdev. Restoring
-  `libslirp` re-enables ADB port forwarding.
+- The core is built with libslirp, so `-netdev user,hostfwd=tcp::5555-:5555`
+  provides ADB port forwarding without root or a TAP device. `EmulatorRunner`
+  still probes `-netdev help` and falls back to a socket netdev if a core
+  without slirp is used.
 - Sound requires an explicit `-audiodev` backend; the UI uses the `none`
   driver so the guest device works without touching host audio.
 

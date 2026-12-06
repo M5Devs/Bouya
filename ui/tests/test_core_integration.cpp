@@ -52,6 +52,10 @@ private:
 
 void TestCoreIntegration::initTestCase()
 {
+    // Keep the device-probe cache out of the user's real settings file.
+    QCoreApplication::setOrganizationName(QStringLiteral("VAPlayerTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("VAPlayerTest"));
+
     // CI passes an explicit path to a staged core.  An in-tree build has no
     // such variable, so fall back to the location the core is built in.
     m_corePath = qEnvironmentVariable("VAPLAYER_CORE");
@@ -171,7 +175,11 @@ void TestCoreIntegration::controlCommandsAreAccepted()
  */
 void TestCoreIntegration::coreAdvertisesVirtio9p()
 {
+    EmulatorConfig config;
+    config.emulatorPath = m_corePath;
+
     EmulatorRunner runner;
+    runner.setConfig(config);
     QVERIFY2(runner.supportsDevice(QStringLiteral("virtio-9p-pci")),
              "vaplayer-core was built without VirtFS: rebuild core/ with "
              "--enable-virtfs");

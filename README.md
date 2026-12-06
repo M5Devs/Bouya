@@ -39,6 +39,7 @@ cd core
 mkdir -p build && cd build
 ../configure --target-list=x86_64-softmmu \
     --enable-virtfs \
+    --enable-slirp \
     --disable-docs --disable-guest-agent --disable-tools \
     --disable-sdl --disable-gtk --disable-vnc --disable-opengl \
     --disable-spice --disable-curl --disable-libssh --disable-usb-redir \
@@ -49,7 +50,9 @@ ninja
 
 The result is `build/vaplayer-core`. Hardware acceleration is provided by
 WHPX (Windows), KVM (Linux) and HVF (macOS), with TCG as the portable
-fallback.
+fallback; the UI probes `-accel help` and picks the fastest backend the host
+actually exposes. User-mode networking (ADB port forwarding) needs
+`libslirp-dev` at build time and is enabled with `--enable-slirp`.
 
 ### Running the core outside the build tree
 

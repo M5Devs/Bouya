@@ -32,10 +32,13 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # -serial none keeps the guest quiet; TCG is used because hosted runners have
-# no /dev/kvm.
+# no /dev/kvm.  The user-mode netdev is added so a build without libslirp fails
+# here rather than in the field, where ADB forwarding silently degrades.
 "$core" \
     -M q35 -accel tcg -smp 1 -m 128 \
     -display none -no-reboot -serial none \
+    -netdev user,id=n0,hostfwd=tcp::5555-:5555 \
+    -device virtio-net-pci,netdev=n0 \
     -qmp "unix:$sock,server=on,wait=off" \
     >"$log" 2>&1 &
 pid=$!
@@ -76,11 +79,22 @@ try:
     read_reply()
     conn.sendall(json.dumps({"execute": "query-status"}).encode() + b"\n")
     reply = read_reply()
+
+    # Confirm slirp accepted the host-forward rule.  "info usernet" lists the
+    # active user-mode network state, including hostfwd entries.
+    conn.sendall(json.dumps({
+        "execute": "human-monitor-command",
+        "arguments": {"command-line": "info usernet"},
+    }).encode() + b"\n")
+    usernet = read_reply()
 finally:
     conn.close()
 
 if "return" not in reply:
     raise SystemExit("smoke-core: query-status failed: %s" % reply)
+if "return" not in usernet or "5555" not in usernet["return"]:
+    raise SystemExit("smoke-core: user netdev hostfwd missing: %s" % usernet)
 
 print("smoke-core: ok, status =", reply["return"].get("status"))
+print("smoke-core: user netdev hostfwd 5555 is active")
 PY

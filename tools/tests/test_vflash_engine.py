@@ -19,14 +19,31 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 
 import pytest
 
 from conftest import requires_e2fsprogs, requires_qemu_img
-from vaplayer_tools.errors import ImageError
+from vaplayer_tools.errors import FlashError, ImageError
 from vaplayer_tools.ext4 import Ext4Image
+from vflash import engine as engine_mod
 from vflash.engine import VFlashEngine
+
+
+def _digest(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _staging_leftovers(path: str) -> list[str]:
+    directory = os.path.dirname(os.path.abspath(path))
+    return [n for n in os.listdir(directory)
+            if n.startswith(".vflash-stage-")]
+
 
 pytestmark = requires_e2fsprogs
 
@@ -210,9 +227,158 @@ def test_set_property_updates_existing(engine, android_like_ext4):
 
 
 def test_flash_missing_package(engine, android_like_ext4):
-    from vaplayer_tools.errors import FlashError
     with pytest.raises(FlashError):
         engine.flash(android_like_ext4, "/no/such.zip")
+
+
+# ---------------------------------------------------------------------------
+# Transactional (staging + atomic swap) safety
+# ---------------------------------------------------------------------------
+
+def test_flash_failure_leaves_original_untouched(
+        engine, android_like_ext4, edify_zip, monkeypatch):
+    """A crash after writing into the staged filesystem must not leak out."""
+    before = _digest(android_like_ext4)
+
+    def explode(self, package):
+        self.image.write_file("/bin/partial.txt", b"partial", mode=0o644)
+        raise RuntimeError("injected flash failure")
+
+    monkeypatch.setattr(engine_mod.ZipFlasher, "flash", explode)
+
+    with pytest.raises(RuntimeError):
+        engine.flash(android_like_ext4, edify_zip)
+
+    assert _digest(android_like_ext4) == before
+    assert _staging_leftovers(android_like_ext4) == []
+
+
+def test_flash_verification_failure_does_not_commit(
+        engine, android_like_ext4, edify_zip, monkeypatch):
+    before = _digest(android_like_ext4)
+
+    def reject(path):
+        raise FlashError(f"injected verification failure: {path}")
+
+    monkeypatch.setattr(engine_mod, "verify_filesystem", reject)
+
+    with pytest.raises(FlashError):
+        engine.flash(android_like_ext4, edify_zip)
+
+    assert _digest(android_like_ext4) == before
+    assert _staging_leftovers(android_like_ext4) == []
+
+
+def test_flash_swap_failure_keeps_original(
+        engine, android_like_ext4, edify_zip, monkeypatch):
+    before = _digest(android_like_ext4)
+    real_replace = os.replace
+
+    def failing_replace(src, dst):
+        if os.path.abspath(dst) == os.path.abspath(android_like_ext4):
+            raise OSError("injected swap failure")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(engine_mod.os, "replace", failing_replace)
+
+    with pytest.raises(OSError):
+        engine.flash(android_like_ext4, edify_zip)
+
+    assert _digest(android_like_ext4) == before
+    assert _staging_leftovers(android_like_ext4) == []
+
+
+def test_flash_success_swaps_atomically_and_cleans_up(
+        engine, android_like_ext4, edify_zip):
+    mode_before = os.stat(android_like_ext4).st_mode
+    engine.flash(android_like_ext4, edify_zip)
+
+    assert Ext4Image(android_like_ext4).exists("/bin/hello.txt")
+    assert os.stat(android_like_ext4).st_mode == mode_before
+    assert _staging_leftovers(android_like_ext4) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlink creation needs privileges")
+def test_flash_through_symlink_replaces_target_not_link(
+        engine, android_like_ext4, edify_zip, tmp_path):
+    link = tmp_path / "linked.img"
+    os.symlink(android_like_ext4, link)
+
+    engine.flash(str(link), edify_zip)
+
+    assert os.path.islink(link)
+    assert Ext4Image(android_like_ext4).exists("/bin/hello.txt")
+
+
+def test_flash_missing_image(engine, edify_zip):
+    with pytest.raises(ImageError):
+        engine.flash("/no/such/image.img", edify_zip)
+
+
+def test_verify_filesystem_accepts_clean_image(android_like_ext4):
+    engine_mod.verify_filesystem(android_like_ext4)
+
+
+def test_verify_filesystem_rejects_corrupt_image(tmp_path):
+    bad = tmp_path / "not-ext4.img"
+    bad.write_bytes(b"\0" * 8192)
+    with pytest.raises(FlashError):
+        engine_mod.verify_filesystem(str(bad))
+
+
+def test_flash_corrupt_staged_filesystem_is_not_committed(
+        engine, android_like_ext4, edify_zip, monkeypatch):
+    """The real e2fsck check must reject damage before the swap."""
+    before = _digest(android_like_ext4)
+    real_flash = engine_mod.ZipFlasher.flash
+
+    def corrupt(self, package):
+        report = real_flash(self, package)
+        with open(self.image.path, "r+b") as fh:
+            fh.seek(0x438)          # ext4 superblock magic
+            fh.write(b"\x00\x00")
+        return report
+
+    monkeypatch.setattr(engine_mod.ZipFlasher, "flash", corrupt)
+
+    with pytest.raises(FlashError):
+        engine.flash(android_like_ext4, edify_zip)
+
+    assert _digest(android_like_ext4) == before
+    assert _staging_leftovers(android_like_ext4) == []
+
+
+@requires_qemu_img
+def test_flash_qcow2_failure_keeps_original(
+        engine, qcow2_image, edify_zip, monkeypatch):
+    before = _digest(qcow2_image)
+
+    def explode(self, package):
+        raise RuntimeError("injected flash failure")
+
+    monkeypatch.setattr(engine_mod.ZipFlasher, "flash", explode)
+
+    with pytest.raises(RuntimeError):
+        engine.flash(qcow2_image, edify_zip)
+
+    assert _digest(qcow2_image) == before
+    assert _staging_leftovers(qcow2_image) == []
+
+
+def test_set_property_failure_keeps_original(
+        engine, android_like_ext4, monkeypatch):
+    before = _digest(android_like_ext4)
+
+    def reject(path):
+        raise FlashError(f"injected verification failure: {path}")
+
+    monkeypatch.setattr(engine_mod, "verify_filesystem", reject)
+
+    with pytest.raises(FlashError):
+        engine.set_property(android_like_ext4, "ro.test.key", "hello")
+
+    assert _digest(android_like_ext4) == before
+    assert _staging_leftovers(android_like_ext4) == []
 
 
 def test_to_qcow2(engine, android_like_ext4, tmp_path):

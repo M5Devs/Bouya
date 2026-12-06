@@ -26,6 +26,11 @@ Supported inputs
 Editing is performed with ``debugfs`` against the raw filesystem, so no loop
 device, ``mount``, or root privilege is required — which is what makes V-Flash
 usable on a host that is simultaneously running the emulator.
+
+Every mutation is transactional: the work happens on a staging copy beside the
+original, the edited filesystem is checked with ``e2fsck``, and only then is
+the staging file swapped in with an atomic rename.  A crash, a full disk, or a
+corrupt package therefore leaves the guest image exactly as it was.
 """
 
 from __future__ import annotations
@@ -35,7 +40,7 @@ import shutil
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Iterator
+from typing import Callable, Iterator, TypeVar
 
 from vaplayer_tools import android as android_mod
 from vaplayer_tools import qcow2
@@ -43,6 +48,56 @@ from vaplayer_tools.errors import FlashError, ImageError
 from vaplayer_tools.ext4 import Ext4Image, extract_filesystem
 from vaplayer_tools.flashzip import ZipFlasher, FlashReport, is_flashable
 from vaplayer_tools.partition import DiskLayout, probe
+from vaplayer_tools.shell import require_tool, run
+
+# Staging files live beside the image so the final os.replace() is a same-
+# filesystem atomic rename rather than a cross-device copy.
+_STAGE_PREFIX = ".vflash-stage-"
+
+_T = TypeVar("_T")
+
+
+def _fsync_file(path: str) -> None:
+    fd = os.open(path, os.O_RDWR)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _fsync_dir(path: str) -> None:
+    """Flush the directory entry; best-effort where unsupported (Windows)."""
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def verify_filesystem(path: str) -> None:
+    """Check *path* with ``e2fsck`` without modifying it.
+
+    The check runs read-only (``-n``) so a damaged filesystem is reported
+    instead of "repaired" into a state that would then be committed.  Any
+    result other than clean (or trivially corrected) raises
+    :class:`FlashError`.
+    """
+    require_tool("e2fsck")
+    proc = run(["e2fsck", "-fn", path], check=False)
+    if proc.returncode in (0, 1):
+        return
+    detail = ((proc.stdout or b"") + (proc.stderr or b"")).decode(
+        "utf-8", "replace").strip()
+    tail = "\n".join(detail.splitlines()[-8:])
+    raise FlashError(
+        f"filesystem verification failed for {path} "
+        f"(e2fsck exit {proc.returncode}):\n{tail}")
 
 
 @dataclass
@@ -254,51 +309,44 @@ class VFlashEngine:
         with self.session(image) as handle:
             return handle.fs.read_file(guest_path)
 
-    # -- flashing ---------------------------------------------------------
-    def flash(self, image: str, package: str, *,
-              backup: str | None = None) -> FlashReport:
-        """Flash *package* into the writable system filesystem of *image*.
+    # -- transactional writes --------------------------------------------
+    def _staging_path(self, original: str, *, suffix: str = ".img") -> str:
+        """Create an empty staging file in *original*'s directory."""
+        directory = os.path.dirname(os.path.abspath(original)) or "."
+        fd, path = tempfile.mkstemp(prefix=_STAGE_PREFIX, suffix=suffix,
+                                    dir=directory)
+        os.close(fd)
+        return path
 
-        The image is opened read-write. For qcow2 inputs the edited filesystem
-        is written back into the qcow2. When *backup* is given the original
-        image is copied there first, before any modification.
-        """
-        if not os.path.exists(package):
-            raise FlashError(f"no such package: {package}")
-        if not is_flashable(package):
-            self.log(f"warning: {package} is not a standard flashable ZIP; "
-                     "attempting a directory-payload install")
-
-        # Copy the pristine image first: raw filesystem edits land in place.
-        if backup:
-            shutil.copy2(image, backup)
-            self.log(f"backup written to {backup}")
-
-        handle = self.open(image, readonly=False)
+    def _stage_copy(self, original: str) -> str:
+        """Copy *original* to a same-directory staging file and return it."""
+        staging = self._staging_path(original)
         try:
-            flasher = ZipFlasher(handle.fs)
-            report = flasher.flash(package)
-            self._writeback(handle, image)
-            return report
-        finally:
-            self.close(handle)
+            shutil.copy2(original, staging)
+        except BaseException:
+            self._discard(staging)
+            raise
+        return staging
 
-    def _writeback(self, handle: ImageHandle, original: str) -> None:
-        """Persist edits made to ``handle.fs_path`` back into *original*.
-
-        Three cases:
-
-        * bare raw filesystem — edits landed in the file itself, nothing to do;
-        * partitioned raw image — splice the edited filesystem back over its
-          partition so the table and sibling partitions survive;
-        * qcow2 — splice into the flattened raw container, then reconvert.
-        """
-        needs_splice = (handle.layout.ext4_offset != 0
-                        and handle.fs_path != handle.raw_path)
-        if not needs_splice and handle.container != "qcow2":
+    @staticmethod
+    def _discard(path: str | None) -> None:
+        if not path:
             return
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
 
-        if needs_splice:
+    def _commit(self, handle: ImageHandle, original: str,
+                staging: str) -> None:
+        """Finish a staged edit and atomically install it as *original*.
+
+        The edited filesystem is spliced back into the staging copy (a raw
+        partitioned image) or repacked into a new qcow2.  ``os.replace`` then
+        swaps the complete file in one rename, so a reader either sees the old
+        image or the new one — never a half-written mix.
+        """
+        if handle.layout.ext4_offset != 0 and handle.fs_path != handle.raw_path:
             self.log(f"splicing filesystem back at offset "
                      f"{handle.layout.ext4_offset}")
             with open(handle.fs_path, "rb") as src, \
@@ -307,21 +355,86 @@ class VFlashEngine:
                 shutil.copyfileobj(src, dst, length=8 * 1024 * 1024)
 
         if handle.container == "qcow2":
-            self.log(f"repacking {handle.raw_path} -> {original} (qcow2)")
-            qcow2.convert(handle.raw_path, original, fmt="qcow2",
-                          compress=False, sparse=True)
+            out = self._staging_path(original, suffix=".qcow2")
+            try:
+                os.unlink(out)  # let qemu-img create the output itself
+                self.log(f"repacking {handle.raw_path} -> {original} (qcow2)")
+                qcow2.convert(handle.raw_path, out, fmt="qcow2",
+                              compress=False, sparse=True)
+                _fsync_file(out)
+                os.replace(out, original)
+            except BaseException:
+                self._discard(out)
+                raise
+        else:
+            _fsync_file(staging)
+            os.replace(staging, original)
+
+        _fsync_dir(original)
+
+    def _run_staged(self, image: str,
+                    action: Callable[[ImageHandle], _T]) -> _T:
+        """Run *action* against a staging copy, verify, then swap it in.
+
+        Symlinks are resolved so the target file is replaced atomically and
+        the link itself survives.
+        """
+        target = os.path.realpath(image)
+        if not os.path.exists(target):
+            raise ImageError(f"no such image: {image}")
+
+        staging = self._stage_copy(target)
+        handle = None
+        try:
+            handle = self.open(staging, readonly=False)
+            result = action(handle)
+            verify_filesystem(handle.fs_path)
+            self._commit(handle, target, staging)
+            return result
+        finally:
+            if handle is not None:
+                self.close(handle)
+            self._discard(staging)
+
+    # -- flashing ---------------------------------------------------------
+    def flash(self, image: str, package: str, *,
+              backup: str | None = None) -> FlashReport:
+        """Flash *package* into the writable system filesystem of *image*.
+
+        The package is applied to a staging copy; the copy is checked with
+        ``e2fsck`` and swapped in atomically.  When *backup* is given the
+        pristine image is copied there first, before any modification.
+        """
+        if not os.path.exists(image):
+            raise ImageError(f"no such image: {image}")
+        if not os.path.exists(package):
+            raise FlashError(f"no such package: {package}")
+        if not is_flashable(package):
+            self.log(f"warning: {package} is not a standard flashable ZIP; "
+                     "attempting a directory-payload install")
+
+        if backup:
+            shutil.copy2(image, backup)
+            self.log(f"backup written to {backup}")
+
+        def apply(handle: ImageHandle) -> FlashReport:
+            flasher = ZipFlasher(handle.fs)
+            report = flasher.flash(package)
+            handle.fs.flush()
+            return report
+
+        return self._run_staged(image, apply)
 
     # -- provisioning passthroughs ---------------------------------------
     def set_property(self, image: str, key: str, value: str) -> None:
         """Set a single ``build.prop`` property in the image."""
-        handle = self.open(image, readonly=False)
-        try:
+        def apply(handle: ImageHandle) -> None:
             bp = android_mod.BuildProp(handle.fs.read_file("/build.prop"))
             bp.set(key, value)
             handle.fs.write_file("/build.prop", bp.to_bytes(), mode=0o600)
-            self._writeback(handle, image)
-        finally:
-            self.close(handle)
+            handle.fs.flush()
+
+        self._run_staged(image, apply)
 
     def to_qcow2(self, raw_image: str, dest: str) -> str:
         """Convert a raw image to qcow2."""

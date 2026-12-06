@@ -8,7 +8,7 @@ of source; `core/build/` and `core/pyvenv/` are gitignored).
 ## Build
 From `core/build`:
 ```
-../configure --target-list=x86_64-softmmu --enable-virtfs \
+../configure --target-list=x86_64-softmmu --enable-virtfs --enable-slirp \
   --disable-docs --disable-guest-agent \
   --disable-tools --disable-sdl --disable-gtk --disable-vnc --disable-opengl \
   --disable-spice --disable-curl --disable-libssh --disable-usb-redir \
@@ -19,8 +19,9 @@ ninja          # -> build/vaplayer-core (~76 MB)
 `meson`/`ninja` come from `pip install --user meson ninja` → `~/.local/bin`.
 
 ## Verified after build
-- `-accel help` → `tcg`, `mshv`, `kvm`. WHPX/HVF dirs are kept
-  (`accel/whpx`, `accel/hvf`) and selected on Windows/macOS hosts.
+- `-accel help` → `tcg`, `mshv`, `kvm (secure)`. The `(secure)` suffix means
+  parsers must take the first token, not compare the whole line. WHPX/HVF dirs
+  are kept (`accel/whpx`, `accel/hvf`) and selected on Windows/macOS hosts.
 - `-M help` → `pc` (i440fx), `pc-q35-*`, `microvm`.
 - Required VirtIO present: `virtio-gpu-pci`, `virtio-blk-pci`,
   `virtio-net-pci`, `virtio-sound-pci`, `virtio-keyboard/mouse/tablet-pci`.
@@ -66,9 +67,10 @@ ninja          # -> build/vaplayer-core (~76 MB)
 - `-device help` passing proves nothing about booting: it needs no firmware.
 - Workflows: `.github/workflows/{ci,release}.yml`. CI jobs `core`→`ui`
   (artifact handoff) + `tools`; release on `v*` tags. Core build ~3 min on
-  ubuntu-24.04. `--enable-virtfs` + `--disable-slirp` (slirp intentionally
-  absent). `gh release create` accepts `--notes` with `--generate-notes`
-  (prepends). Tag push is the only trigger to publish.
+  ubuntu-24.04. `--enable-virtfs` + `--enable-slirp` (needs `libslirp-dev`).
+  `smoke-core.sh` boots with `-netdev user,hostfwd=tcp::5555-:5555` and asserts
+  via QMP `info usernet`. `gh release create` accepts `--notes` with
+  `--generate-notes` (prepends). Tag push is the only trigger to publish.
 
 ## Git
 - `origin` is `https://github.com/M5Devs/VAPlayer.git`, branch `main`.
@@ -102,8 +104,9 @@ ninja          # -> build/vaplayer-core (~76 MB)
 - QMP socket path: `-qmp unix:<path>,server=on,wait=off` (Linux/macOS) or
   `pipe:<name>,server=on,wait=off` (Windows). The socket file appears a moment
   after the process starts — retry the connect.
-- The pruned core has no `user` (slirp) netdev; `EmulatorRunner` probes
-  `-netdev help` and falls back to `socket,id=n0,listen=:0`. Default NIC
+- The core now includes the `user` (slirp) netdev; ADB forwarding works
+  without root/TAP. `EmulatorRunner` still probes `-netdev help` and falls back
+  to `socket,id=n0,listen=:0` for a core built without slirp. Default NIC
   `e1000e` is absent, so always name `virtio-net-pci` explicitly.
 - Tests: `cd ui/build && QT_QPA_PLATFORM=offscreen ctest`. `core_integration`
   drives a real `vaplayer-core`: `VAPLAYER_CORE` wins, else the compiled-in
@@ -149,3 +152,19 @@ ninja          # -> build/vaplayer-core (~76 MB)
   servers must send the greeting **on connect** (QMP greeting is unsolicited).
 - `Qt::SingleShotConnection` needs Qt >= 6.5; guard with
   `QT_VERSION_CHECK(6,5,0)` (constexpr `kSingleShot` in MainWindow.cpp).
+
+
+## Task G — performance, slirp, atomic V-Flash
+- `EmulatorRunner::detectAcceleration()` probes `-accel help` once per runner
+  and picks kvm (Linux, only if `/dev/kvm` is readable+writable), whpx/mshv
+  (Windows), hvf (macOS), else tcg. `VAPLAYER_KVM_DEVICE` overrides the device
+  node for containers/tests.
+- Device probes are cached in QSettings under
+  `coreProbe/<sha1(path|size|mtime)>/{devices,userNetdev}`. Only successful
+  probes are stored; replacing the binary changes the key. Tests use the
+  `VAPlayerTest` org/app so they never touch the real settings file.
+- V-Flash `flash()` and `set_property()` are transactional: copy the target
+  into `.vflash-stage-*` in the same directory, edit, `e2fsck -fn` verify, then
+  `os.replace()`. qcow2 repacks to a staged `.qcow2` first. Symlinks are
+  resolved so the link survives. Failure leaves the original byte-identical.
+- `libslirp` is a runtime dependency now (`libslirp0` on Debian/Ubuntu).

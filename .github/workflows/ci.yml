@@ -41,7 +41,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential ninja-build pkg-config python3 python3-venv \
-            libglib2.0-dev libpixman-1-dev zlib1g-dev libattr1-dev
+            libglib2.0-dev libpixman-1-dev zlib1g-dev libattr1-dev \
+            libslirp-dev
 
       - name: Configure the core
         working-directory: core
@@ -49,7 +50,7 @@ jobs:
           ./configure \
             --target-list=x86_64-softmmu \
             --enable-virtfs \
-            --disable-slirp \
+            --enable-slirp \
             --disable-docs --disable-guest-agent --disable-tools \
             --disable-sdl --disable-gtk --disable-vnc --disable-opengl \
             --disable-spice --disable-curl --disable-libssh \
@@ -57,22 +58,27 @@ jobs:
             --disable-curses --disable-capstone --disable-numa \
             --disable-replication
 
-      - name: Assert VirtFS was configured in
+      - name: Assert VirtFS and slirp were configured in
         working-directory: core
         run: |
           grep -q '^#define CONFIG_VIRTFS$' build/config-host.h \
             || { echo 'VirtFS was not enabled'; exit 1; }
+          grep -q '^#define CONFIG_SLIRP$' build/config-host.h \
+            || { echo 'slirp was not enabled'; exit 1; }
 
       - name: Build the core
         working-directory: core
         run: ninja -C build -j"$(nproc)"
 
-      - name: Verify virtio-9p-pci is compiled in
+      - name: Verify virtio-9p-pci and user networking are compiled in
         working-directory: core
         run: |
           ./build/vaplayer-core -device help | tee /tmp/devices.txt
           grep -q 'name "virtio-9p-pci"' /tmp/devices.txt \
             || { echo 'virtio-9p-pci missing from vaplayer-core'; exit 1; }
+          ./build/vaplayer-core -netdev help | tee /tmp/netdevs.txt
+          grep -qx 'user' /tmp/netdevs.txt \
+            || { echo 'user (slirp) netdev missing from vaplayer-core'; exit 1; }
 
       # The core loads firmware from a bundle beside the binary, so the artifact
       # has to carry both.  Without it the core cannot start a machine.

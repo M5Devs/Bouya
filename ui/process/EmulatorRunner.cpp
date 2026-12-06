@@ -20,13 +20,15 @@
 #include "process/EmulatorRunner.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRegularExpression>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
-#include <QRegularExpression>
 
 namespace {
 
@@ -44,6 +46,29 @@ QString runtimeDirectory()
     if (!temp.isEmpty() && QDir().mkpath(temp))
         return temp;
     return QDir::tempPath();
+}
+
+/** KVM device node; VAPLAYER_KVM_DEVICE overrides it for tests/containers. */
+QString kvmDevicePath()
+{
+    const QString override = qEnvironmentVariable("VAPLAYER_KVM_DEVICE");
+    return override.isEmpty() ? QStringLiteral("/dev/kvm") : override;
+}
+
+/** Run ``<core> <args>`` and return combined output; false on failure. */
+bool runProbe(const QString &program, const QStringList &args, QString *output)
+{
+    QProcess probe;
+    probe.start(program, args);
+    if (!probe.waitForFinished(5000)) {
+        probe.kill();
+        return false;
+    }
+    if (probe.exitStatus() != QProcess::NormalExit || probe.exitCode() != 0)
+        return false;
+    *output = QString::fromLocal8Bit(probe.readAllStandardOutput())
+              + QString::fromLocal8Bit(probe.readAllStandardError());
+    return true;
 }
 
 } // namespace
@@ -117,6 +142,106 @@ QString EmulatorRunner::qmpEndpointArgument() const
 #endif
 }
 
+QString EmulatorRunner::detectAcceleration(const QString &program,
+                                           const QString &kvmDevice)
+{
+    if (program.isEmpty())
+        return QStringLiteral("tcg");
+
+    // "-accel help" prints "Accelerators supported in QEMU binary:" followed
+    // by one backend name per line, then exits.
+    QString output;
+    if (!runProbe(program,
+                  { QStringLiteral("-accel"), QStringLiteral("help") },
+                  &output))
+        return QStringLiteral("tcg");
+
+    QStringList available;
+    for (const QString &line : output.split(QLatin1Char('\n'))) {
+        const QString name = line.trimmed();
+        if (name.isEmpty() || name.endsWith(QLatin1Char(':')))
+            continue;
+        // QEMU annotates some entries, e.g. "kvm (secure)".
+        available.append(name.section(QLatin1Char(' '), 0, 0));
+    }
+
+    const auto supports = [&available](const QString &name) {
+        return available.contains(name);
+    };
+
+#if defined(Q_OS_LINUX)
+    if (supports(QStringLiteral("kvm"))) {
+        const QFileInfo device(kvmDevice);
+        if (device.exists() && device.isReadable() && device.isWritable())
+            return QStringLiteral("kvm");
+    }
+#elif defined(Q_OS_WIN)
+    // WHPX is the supported Windows hypervisor; MSHV is the Microsoft
+    // Hypervisor variant available on newer hosts.
+    if (supports(QStringLiteral("whpx")))
+        return QStringLiteral("whpx");
+    if (supports(QStringLiteral("mshv")))
+        return QStringLiteral("mshv");
+#elif defined(Q_OS_MACOS)
+    if (supports(QStringLiteral("hvf")))
+        return QStringLiteral("hvf");
+#endif
+
+    return QStringLiteral("tcg");
+}
+
+QString EmulatorRunner::accelerationBackend() const
+{
+    if (!m_accelProbed) {
+        m_accelProbed = true;
+        m_acceleration = detectAcceleration(
+            resolveEmulatorPath(m_config.emulatorPath), kvmDevicePath());
+    }
+    return m_acceleration;
+}
+
+QString EmulatorRunner::probeCacheKey() const
+{
+    const QString program = resolveEmulatorPath(m_config.emulatorPath);
+    if (program.isEmpty())
+        return QString();
+
+    const QFileInfo info(program);
+    const QString fingerprint =
+        QStringLiteral("%1|%2|%3")
+            .arg(info.absoluteFilePath())
+            .arg(info.size())
+            .arg(info.lastModified().toSecsSinceEpoch());
+    return QString::fromLatin1(
+        QCryptographicHash::hash(fingerprint.toUtf8(),
+                                 QCryptographicHash::Sha1).toHex());
+}
+
+bool EmulatorRunner::loadCachedDevices(QStringList *devices) const
+{
+    const QString key = probeCacheKey();
+    if (key.isEmpty())
+        return false;
+
+    QSettings settings;
+    const QString path = QStringLiteral("coreProbe/%1/devices").arg(key);
+    if (!settings.contains(path))
+        return false;
+    *devices = settings.value(path).toStringList();
+    return true;
+}
+
+void EmulatorRunner::storeCachedDevices(const QStringList &devices) const
+{
+    const QString key = probeCacheKey();
+    if (key.isEmpty())
+        return;
+
+    QSettings settings;
+    settings.setValue(QStringLiteral("coreProbe/%1/devices").arg(key),
+                      devices);
+}
+
 bool EmulatorRunner::supportsUserNetdev() const
 {
     if (m_userNetdevProbed)
@@ -129,19 +254,31 @@ bool EmulatorRunner::supportsUserNetdev() const
     if (program.isEmpty())
         return false;
 
-    // "-netdev help" lists the compiled-in backends and exits immediately.
-    QProcess probe;
-    probe.start(program, { QStringLiteral("-netdev"), QStringLiteral("help") });
-    if (!probe.waitForFinished(5000)) {
-        probe.kill();
-        return false;
+    const QString key = probeCacheKey();
+    const QString cachePath = QStringLiteral("coreProbe/%1/userNetdev").arg(key);
+    if (!key.isEmpty()) {
+        QSettings settings;
+        if (settings.contains(cachePath)) {
+            m_hasUserNetdev = settings.value(cachePath).toBool();
+            return m_hasUserNetdev;
+        }
     }
 
-    const QString output = QString::fromLocal8Bit(probe.readAllStandardOutput())
-                           + QString::fromLocal8Bit(probe.readAllStandardError());
+    // "-netdev help" lists the compiled-in backends and exits immediately.
+    QString output;
+    if (!runProbe(program,
+                  { QStringLiteral("-netdev"), QStringLiteral("help") },
+                  &output))
+        return false;
+
     // Match the backend name as a whole word on its own line.
-    m_hasUserNetdev = output.contains(QRegularExpression(
-        QStringLiteral("(^|\\s)user(\\s|$)")));
+    m_hasUserNetdev = output.contains(
+        QRegularExpression(QStringLiteral("(^|\\s)user(\\s|$)")));
+
+    if (!key.isEmpty()) {
+        QSettings settings;
+        settings.setValue(cachePath, m_hasUserNetdev);
+    }
     return m_hasUserNetdev;
 }
 
@@ -150,23 +287,27 @@ bool EmulatorRunner::supportsDevice(const QString &model) const
     if (!m_devicesProbed) {
         m_devicesProbed = true;
 
+        if (loadCachedDevices(&m_availableDevices)) {
+            return m_availableDevices.contains(model);
+        }
+
         const QString program = resolveEmulatorPath(m_config.emulatorPath);
         if (!program.isEmpty()) {
             // "-device help" prints one "name \"<model>\", bus ..." line per
             // compiled-in device and exits immediately.
-            QProcess probe;
-            probe.start(program, { QStringLiteral("-device"), QStringLiteral("help") });
-            if (probe.waitForFinished(5000)) {
-                const QString output =
-                    QString::fromLocal8Bit(probe.readAllStandardOutput())
-                    + QString::fromLocal8Bit(probe.readAllStandardError());
+            QString output;
+            if (runProbe(program,
+                         { QStringLiteral("-device"), QStringLiteral("help") },
+                         &output)) {
                 const QRegularExpression line(
                     QStringLiteral("name \"([^\"]+)\""));
                 auto it = line.globalMatch(output);
                 while (it.hasNext())
                     m_availableDevices.append(it.next().captured(1));
-            } else {
-                probe.kill();
+
+                // Only persist a successful probe; a missing core must be
+                // retried on the next run.
+                storeCachedDevices(m_availableDevices);
             }
         }
     }
@@ -183,9 +324,10 @@ QStringList EmulatorRunner::buildArguments() const
 {
     QStringList args;
 
-    // Machine and CPU.
+    // Machine and CPU.  Hardware acceleration is chosen at runtime so KVM,
+    // WHPX/MSHV and HVF are used where available, with TCG as the fallback.
     args << QStringLiteral("-M") << QStringLiteral("q35")
-         << QStringLiteral("-accel") << QStringLiteral("tcg")
+         << QStringLiteral("-accel") << accelerationBackend()
          << QStringLiteral("-smp") << QString::number(qMax(1, m_config.cpuCores))
          << QStringLiteral("-m") << QString::number(qMax(128, m_config.ramMb));
 

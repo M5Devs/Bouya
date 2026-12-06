@@ -92,6 +92,21 @@ public:
     /** Locate the vaplayer-core binary, honouring config.emulatorPath. */
     static QString resolveEmulatorPath(const QString &overridePath = QString());
 
+    /**
+     * Pick the fastest acceleration backend the host and core can provide.
+     *
+     * The core's ``-accel help`` output is used to learn which backends were
+     * compiled in.  Priority is KVM on Linux (only when *kvmDevice* is
+     * readable and writable), WHPX then MSHV on Windows, and HVF on macOS.
+     * TCG is the portable fallback when no hardware hypervisor is usable.
+     *
+     * Exposed for testing; ``program`` may be empty, in which case TCG is
+     * returned because nothing can be verified.
+     */
+    static QString detectAcceleration(
+        const QString &program,
+        const QString &kvmDevice = QStringLiteral("/dev/kvm"));
+
     /** Path (or Windows pipe name) of the QMP control channel. */
     QString qmpEndpoint() const { return m_qmpEndpoint; }
 
@@ -106,6 +121,9 @@ public:
 
     /** Build the argument list for the current configuration (testable). */
     QStringList buildArguments() const;
+
+    /** Acceleration backend selected for the configured core. */
+    QString accelerationBackend() const;
 
     /**
      * True when the core advertises the user-mode ("slirp") network backend,
@@ -152,10 +170,22 @@ private:
     void setState(State state);
     void drainChannel(class QProcess *process, bool standardError);
 
+    /**
+     * Fingerprint of the core binary (absolute path, size, mtime), hashed so
+     * it is safe to use as a QSettings key.  Empty when no core is found.
+     */
+    QString probeCacheKey() const;
+
+    bool loadCachedDevices(QStringList *devices) const;
+    void storeCachedDevices(const QStringList &devices) const;
+
     QProcess *m_process = nullptr;
     EmulatorConfig m_config;
     State m_state = State::Stopped;
     QString m_qmpEndpoint;
+
+    mutable bool m_accelProbed = false;
+    mutable QString m_acceleration;
 
     mutable bool m_userNetdevProbed = false;
     mutable bool m_hasUserNetdev = false;
