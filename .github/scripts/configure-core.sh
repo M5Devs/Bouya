@@ -11,6 +11,9 @@
 #   BOUYA_ENABLE_VIRGL  "auto" (default) enables OpenGL + virglrenderer when
 #                       the host headers/libs are present, "0" forces the
 #                       software-only build.
+#   Extra arguments are forwarded to core/configure, which is how the Android
+#   build adds its cross toolchain (see platforms/android/README.md).
+#
 #   BOUYA_ENABLE_SHARED "0" (default) builds only the executable.  Set to "1"
 #                       to also build libbouya_core, the embeddable form of
 #                       the same emulator (rebuilds every object with -fPIC).
@@ -58,4 +61,5 @@ exec "$core_abs/configure" \
     --disable-sdl --disable-gtk --disable-vnc \
     --disable-spice --disable-curl --disable-libssh --disable-usb-redir \
     --disable-libusb --disable-brlapi --disable-curses --disable-capstone \
-    --disable-numa --disable-replication
+    --disable-numa --disable-replication \
+    "$@"
