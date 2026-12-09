@@ -41,10 +41,14 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 # ---------------------------------------------------------------------------
 # OpenGL/OpenGLWidgets back the accelerated viewport; they are part of
 # qt6-base-dev and qtbase5-dev, so requiring them costs nothing.
-# Multimedia provides QAudioSink, which plays the guest's PCM.  It is optional:
-# without it the front-end builds and runs, and audio output is simply off.
-find_package(Qt6 QUIET COMPONENTS Core Gui Widgets Network OpenGL OpenGLWidgets
-                             Multimedia)
+find_package(Qt6 QUIET COMPONENTS Core Gui Widgets Network OpenGL OpenGLWidgets)
+
+# Multimedia provides QAudioSink, which plays the guest's PCM.  It is optional
+# and has to be probed on its own: naming a missing component in the call above
+# would clear Qt6_FOUND and send the build looking for Qt5.
+if(Qt6_FOUND)
+    find_package(Qt6 QUIET COMPONENTS Multimedia)
+endif()
 if(NOT Qt6_FOUND)
     find_package(Qt5 5.15 QUIET COMPONENTS Core Gui Widgets Network OpenGL)
 endif()
@@ -153,7 +157,9 @@ if(BOUYA_QT_VERSION EQUAL 6)
     if(TARGET Qt6::Multimedia)
         target_link_libraries(bouya PRIVATE Qt6::Multimedia)
         target_compile_definitions(bouya PRIVATE BOUYA_HAS_MULTIMEDIA)
+        set(BOUYA_HAVE_MULTIMEDIA ON CACHE BOOL "Qt Multimedia found" FORCE)
     else()
+        set(BOUYA_HAVE_MULTIMEDIA OFF CACHE BOOL "Qt Multimedia found" FORCE)
         message(STATUS "Qt Multimedia not found: guest audio output disabled")
     endif()
 else()

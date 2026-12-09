@@ -3,10 +3,11 @@
 # Copyright (C) 2026 Bouya contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Builds and tests the three parts of the tree on every push and pull request:
-#   * core/  - the pruned QEMU emulation core (x86_64-softmmu, VirtFS enabled)
-#   * ui/    - the Qt front end and its test suites
-#   * tools/ - the Python provisioning tools and their test suite
+# Builds and tests the four parts of the tree on every push and pull request:
+#   * core/      - the pruned QEMU emulation core (x86_64-softmmu, VirtFS enabled)
+#   * ui/        - the Qt front end and its test suites
+#   * tools/     - the Python provisioning tools and their test suite
+#   * platforms/ - the Android front-end's native layer (host syntax check)
 #
 # The core is the slow step, so it is built once, staged with the firmware
 # bundle it needs at runtime, and handed to the UI job as an artifact.  That is
@@ -123,6 +124,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
             qt6-base-dev qt6-base-dev-tools qt6-qpa-plugins \
+            qt6-multimedia-dev libpulse-dev \
             libgl1-mesa-dev libegl1-mesa-dev
 
       - name: Download the staged core
@@ -134,8 +136,15 @@ jobs:
       - name: Make the core executable
         run: chmod +x core-stage/bouya-core
 
+      # Multimedia is optional in ui/CMakeLists.txt; installing it here means the
+      # audio path is compiled and exercised rather than skipped.
       - name: Configure the UI
         run: cmake -S ui -B ui/build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Assert Qt Multimedia was found
+        run: |
+          grep -q 'BOUYA_HAVE_MULTIMEDIA' ui/build/CMakeCache.txt \
+            || { echo 'Qt Multimedia was not found; audio would be stubbed out'; exit 1; }
 
       - name: Build the UI
         run: cmake --build ui/build -j"$(nproc)"
@@ -146,3 +155,23 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           BOUYA_CORE: ${{ github.workspace }}/core-stage/bouya-core
         run: ctest --output-on-failure
+
+  android:
+    name: Android native layer (host check)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # The NDK is large and only needed for a device build, so the native layer
+      # is checked against the JDK's jni.h plus the shim headers in
+      # platforms/android/tests/ndk-shim.  That still proves bouya_jni.c and
+      # bouya_gl.c compile against the public core API.
+      - name: Install a JDK and EGL/GLES headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential openjdk-21-jdk-headless \
+            libegl1-mesa-dev libgles-dev
+
+      - name: Syntax-check the JNI and EGL layer
+        run: ./platforms/android/tests/check-native.sh
