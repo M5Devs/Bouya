@@ -125,7 +125,7 @@ jobs:
             build-essential cmake ninja-build pkg-config \
             qt6-base-dev qt6-base-dev-tools qt6-qpa-plugins \
             qt6-multimedia-dev libpulse-dev \
-            libgl1-mesa-dev libegl1-mesa-dev
+            libgl1-mesa-dev libegl1-mesa-dev zlib1g-dev
 
       - name: Download the staged core
         uses: actions/download-artifact@v4
@@ -145,6 +145,13 @@ jobs:
         run: |
           grep -q 'BOUYA_HAVE_MULTIMEDIA' ui/build/CMakeCache.txt \
             || { echo 'Qt Multimedia was not found; audio would be stubbed out'; exit 1; }
+
+      # zlib is what lets the front-end read a package name out of an APK; the
+      # test_input suite covers that path only when it is present.
+      - name: Assert zlib was found
+        run: |
+          grep -q 'BOUYA_HAVE_ZLIB' ui/build/CMakeCache.txt \
+            || { echo 'zlib was not found; APK manifests would need aapt'; exit 1; }
 
       - name: Build the UI
         run: cmake --build ui/build -j"$(nproc)"
