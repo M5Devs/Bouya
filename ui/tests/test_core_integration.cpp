@@ -56,6 +56,13 @@ private:
     /** Run the core once with *args* and return its combined output. */
     QByteArray probeCore(const QStringList &args, int *exitCode = nullptr);
 
+    /**
+     * Wait for the QMP socket and fail with the core's own log when it never
+     * appears.  Without the log a CI failure only says "no socket", which is
+     * impossible to diagnose from the runner.
+     */
+    void requireQmpEndpoint(const QString &endpoint, const QStringList &coreLog);
+
     QString m_corePath;
 };
 
@@ -86,6 +93,18 @@ void TestCoreIntegration::initTestCase()
                             .arg(m_corePath)));
 }
 
+void TestCoreIntegration::requireQmpEndpoint(const QString &endpoint,
+                                             const QStringList &coreLog)
+{
+    const bool appeared =
+        QTest::qWaitFor([&endpoint] { return QFileInfo::exists(endpoint); },
+                        10000);
+    QVERIFY2(appeared,
+             qPrintable(QStringLiteral("QMP socket %1 never appeared. "
+                                       "The core said:\n%2")
+                            .arg(endpoint, coreLog.join(QLatin1Char('\n')))));
+}
+
 QByteArray TestCoreIntegration::probeCore(const QStringList &args, int *exitCode)
 {
     QProcess process;
@@ -113,6 +132,18 @@ void TestCoreIntegration::handshakeAndStatusRoundTrip()
     EmulatorRunner runner;
     runner.setConfig(config);
 
+    // Stop the guest even when an assertion below returns early; otherwise the
+    // next test inherits a running core and the suite ends by timing out.
+    struct StopGuard
+    {
+        EmulatorRunner &runner;
+        ~StopGuard() { runner.stop(3000); }
+    } stopGuard { runner };
+
+    QStringList coreLog;
+    connect(&runner, &EmulatorRunner::logLine, this,
+            [&coreLog](const QString &line) { coreLog << line; });
+
     QSignalSpy stateSpy(&runner, &EmulatorRunner::stateChanged);
     QVERIFY(runner.start());
     QTRY_VERIFY_WITH_TIMEOUT(stateSpy.count() >= 1, 10000);
@@ -125,7 +156,7 @@ void TestCoreIntegration::handshakeAndStatusRoundTrip()
     QSignalSpy errorSpy(&client, &QmpClient::errorOccurred);
 
     // The socket appears a moment after the process starts.
-    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(endpoint), 10000);
+    requireQmpEndpoint(endpoint, coreLog);
     client.connectToServer(endpoint);
 
     QTRY_VERIFY_WITH_TIMEOUT(client.isReady(), 10000);
@@ -155,12 +186,22 @@ void TestCoreIntegration::controlCommandsAreAccepted()
 
     EmulatorRunner runner;
     runner.setConfig(config);
+    struct StopGuard
+    {
+        EmulatorRunner &runner;
+        ~StopGuard() { runner.stop(3000); }
+    } stopGuard { runner };
+
+    QStringList coreLog;
+    connect(&runner, &EmulatorRunner::logLine, this,
+            [&coreLog](const QString &line) { coreLog << line; });
+
     QVERIFY(runner.start());
 
     QmpClient client;
     QSignalSpy errorSpy(&client, &QmpClient::errorOccurred);
     const QString endpoint = runner.qmpEndpoint();
-    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(endpoint), 10000);
+    requireQmpEndpoint(endpoint, coreLog);
     client.connectToServer(endpoint);
     QTRY_VERIFY_WITH_TIMEOUT(client.isReady(), 10000);
 
@@ -236,11 +277,21 @@ void TestCoreIntegration::sharedFolderDeviceIsInstantiated()
 
     EmulatorRunner runner;
     runner.setConfig(config);
+    struct StopGuard
+    {
+        EmulatorRunner &runner;
+        ~StopGuard() { runner.stop(3000); }
+    } stopGuard { runner };
+
+    QStringList coreLog;
+    connect(&runner, &EmulatorRunner::logLine, this,
+            [&coreLog](const QString &line) { coreLog << line; });
+
     QVERIFY(runner.start());
 
     QmpClient client;
     const QString endpoint = runner.qmpEndpoint();
-    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(endpoint), 10000);
+    requireQmpEndpoint(endpoint, coreLog);
     client.connectToServer(endpoint);
     QTRY_VERIFY_WITH_TIMEOUT(client.isReady(), 10000);
 

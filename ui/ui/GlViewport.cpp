@@ -83,7 +83,7 @@ GlViewport::GlViewport(QWidget *parent)
 GlViewport::~GlViewport()
 {
     // The context has to be current before its objects can be deleted.
-    if (m_ready && context()) {
+    if (m_ready && context() && context()->isValid()) {
         makeCurrent();
         destroyResources();
         doneCurrent();
@@ -92,11 +92,18 @@ GlViewport::~GlViewport()
 
 void GlViewport::initializeGL()
 {
+    // A host with no usable GL driver still calls initializeGL() with a null
+    // context; touching the context there crashes, and the painter fallback is
+    // exactly what such a host should get.
+    QOpenGLContext *ctx = context();
+    if (!ctx || !ctx->isValid())
+        return;
+
     initializeOpenGLFunctions();
 
     // A functor connection cannot be "unique"; initializeGL runs once per
     // context, so a plain connection is already single.
-    connect(context(), &QOpenGLContext::aboutToBeDestroyed, this,
+    connect(ctx, &QOpenGLContext::aboutToBeDestroyed, this,
             [this]() {
                 makeCurrent();
                 destroyResources();
@@ -193,6 +200,9 @@ void GlViewport::uploadTexture()
 
 void GlViewport::paintGL()
 {
+    if (!context() || !context()->isValid())
+        return;
+
     glClear(GL_COLOR_BUFFER_BIT);
 
     if (!m_program || m_frame.isNull())
