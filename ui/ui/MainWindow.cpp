@@ -1,11 +1,11 @@
 /*
- * VAPlayer - main application window
+ * Bouya - main application window
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -325,9 +325,9 @@ MainWindow::MainWindow(QWidget *parent)
     m_adbTimer->start();
     pollAdbStatus();
 
-    appendLog(tr("VAPlayer UI ready."));
+    appendLog(tr("Bouya UI ready."));
     if (EmulatorRunner::resolveEmulatorPath(m_config.emulatorPath).isEmpty())
-        appendLog(tr("Warning: vaplayer-core was not found. Build core/ or set the path in Settings."));
+        appendLog(tr("Warning: bouya-core was not found. Build core/ or set the path in Settings."));
 }
 
 MainWindow::~MainWindow()
@@ -628,7 +628,7 @@ void MainWindow::onScreenshotClicked()
     const QString stamp =
         QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-hhmmss"));
     const QString target = QDir(dir).absoluteFilePath(
-        QStringLiteral("vaplayer-%1.png").arg(stamp));
+        QStringLiteral("bouya-%1.png").arg(stamp));
 
     connect(m_adb, &AdbClient::finished, this,
             [this, target](bool success, int) {
@@ -1159,14 +1159,14 @@ void MainWindow::appendLog(const QString &line)
 {
     // Console logging keeps the UI minimal; a future revision can route this
     // into an in-window log pane.
-    qInfo("[VAPlayer] %s", qUtf8Printable(line));
+    qInfo("[Bouya] %s", qUtf8Printable(line));
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (m_runner->isRunning()) {
         const auto answer = QMessageBox::question(
-            this, tr("Quit VAPlayer"),
+            this, tr("Quit Bouya"),
             tr("The emulator is still running. Stop it and quit?"),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (answer != QMessageBox::Yes) {

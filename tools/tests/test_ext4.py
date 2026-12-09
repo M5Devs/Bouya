@@ -1,10 +1,10 @@
-# VAPlayer provisioning tools — tests
+# Bouya provisioning tools — tests
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -23,8 +23,8 @@ from __future__ import annotations
 import pytest
 
 from conftest import requires_e2fsprogs
-from vaplayer_tools.errors import ImageError
-from vaplayer_tools.ext4 import Ext4Image, create_filesystem
+from bouya_tools.errors import ImageError
+from bouya_tools.ext4 import Ext4Image, create_filesystem
 
 pytestmark = requires_e2fsprogs
 
@@ -167,7 +167,7 @@ def test_create_filesystem_and_resize(tmp_path):
     img = Ext4Image(path)
     assert img.info().label == "data"
 
-    from vaplayer_tools.ext4 import resize
+    from bouya_tools.ext4 import resize
     resize(path, 64 * 1024 * 1024)
     assert Ext4Image(path).info().size_bytes >= 64 * 1024 * 1024
 
@@ -179,8 +179,8 @@ def test_create_filesystem_rejects_tiny(tmp_path):
 
 def test_extract_filesystem_carve(tmp_path, gpt_disk):
     """Carving the system partition out of a GPT disk yields a valid fs."""
-    from vaplayer_tools.ext4 import extract_filesystem
-    from vaplayer_tools.partition import probe
+    from bouya_tools.ext4 import extract_filesystem
+    from bouya_tools.partition import probe
 
     layout = probe(gpt_disk)
     assert layout.ext4_offset != 0

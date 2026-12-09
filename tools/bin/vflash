@@ -1,8 +1,8 @@
 #!/bin/sh
-# VAPlayer V-Flash core — vflash command
+# Bouya V-Flash core — vflash command
 #
-# Copyright (C) 2026 VAPlayer contributors
-# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Bouya contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Usage: vflash --image android.qcow2 --flash magisk.zip
 # Add tools/bin to PATH to invoke as `vflash`.
@@ -11,7 +11,7 @@ set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
-PY=${VAPLAYER_PYTHON:-}
+PY=${BOUYA_PYTHON:-}
 if [ -z "$PY" ]; then
     if command -v python3 >/dev/null 2>&1; then
         PY=python3

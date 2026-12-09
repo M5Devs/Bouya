@@ -1,10 +1,10 @@
-# VAPlayer provisioning tools — tests
+# Bouya provisioning tools — tests
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -68,7 +68,7 @@ def make_ext4(path: str, *, size_mb: int = 32, label: str = "system",
     _run(["mke2fs", "-q", "-t", "ext4", "-F", "-b", "4096", "-L", label,
           "-O", "^has_journal", path])
     if tree:
-        from vaplayer_tools.ext4 import Ext4Image
+        from bouya_tools.ext4 import Ext4Image
         with Ext4Image(path, readonly=False) as img:
             for guest, content in tree.items():
                 img.write_file(guest, content.encode(), mode=0o644)
@@ -113,7 +113,7 @@ def android_like_ext4(tmp_path):
 @pytest.fixture
 def gpt_disk(tmp_path, android_like_ext4):
     """A raw disk with a GPT table whose ``system`` partition is the ext4 image."""
-    from vaplayer_tools.ext4 import Ext4Image
+    from bouya_tools.ext4 import Ext4Image
 
     fs_size = os.path.getsize(android_like_ext4)
     sector = 512

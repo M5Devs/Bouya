@@ -1,11 +1,11 @@
 /*
- * VAPlayer - EmulatorRunner argument construction tests
+ * Bouya - EmulatorRunner argument construction tests
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -36,7 +36,7 @@ static QString writeStubEmulator(const QTemporaryDir &dir, bool withNineP,
                                      QStringLiteral("tcg"),
                                  const QString &logPath = QString())
 {
-    const QString path = dir.filePath(QStringLiteral("vaplayer-core-stub"));
+    const QString path = dir.filePath(QStringLiteral("bouya-core-stub"));
     const QString devices = withNineP
         ? QStringLiteral("name \"virtio-9p-pci\", bus PCI, alias \"virtio-9p\"\n")
         : QStringLiteral("name \"virtio-gpu-pci\", bus PCI\n");
@@ -90,8 +90,8 @@ private slots:
     void initTestCase()
     {
         // Keep probe caches out of the developer's real settings file.
-        QCoreApplication::setOrganizationName(QStringLiteral("VAPlayerTest"));
-        QCoreApplication::setApplicationName(QStringLiteral("VAPlayerTest"));
+        QCoreApplication::setOrganizationName(QStringLiteral("BouyaTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("BouyaTest"));
         QSettings().clear();
     }
 
@@ -176,7 +176,7 @@ private slots:
         QVERIFY(args.value(fsdevIndex + 1)
                     .contains(QStringLiteral("path=/home/user/shared")));
         QVERIFY(args.join(QLatin1Char(' '))
-                    .contains(QStringLiteral("virtio-9p-pci,fsdev=vaplayer_fs")));
+                    .contains(QStringLiteral("virtio-9p-pci,fsdev=bouya_fs")));
     }
 
     void sharedFolderIsSkippedWhenCoreLacks9p()
@@ -320,13 +320,13 @@ private slots:
 
         // The command line must use the same probe, honouring the device
         // override used by containers and the test suite.
-        qputenv("VAPLAYER_KVM_DEVICE", kvm.toUtf8());
+        qputenv("BOUYA_KVM_DEVICE", kvm.toUtf8());
         EmulatorConfig config;
         config.emulatorPath = stub;
         EmulatorRunner runner;
         runner.setConfig(config);
         const QStringList args = runner.buildArguments();
-        qunsetenv("VAPLAYER_KVM_DEVICE");
+        qunsetenv("BOUYA_KVM_DEVICE");
 
         const int index = args.indexOf(QStringLiteral("-accel"));
         QVERIFY(index >= 0);
@@ -375,7 +375,7 @@ private slots:
 
         EmulatorConfig config;
         config.emulatorPath = stub;
-        config.sharedFolderPath = QStringLiteral("/tmp/vaplayer-shared");
+        config.sharedFolderPath = QStringLiteral("/tmp/bouya-shared");
 
         {
             EmulatorRunner runner;
@@ -407,7 +407,7 @@ private slots:
 
         EmulatorConfig config;
         config.emulatorPath = stub;
-        config.sharedFolderPath = QStringLiteral("/tmp/vaplayer-shared");
+        config.sharedFolderPath = QStringLiteral("/tmp/bouya-shared");
 
         {
             EmulatorRunner runner;

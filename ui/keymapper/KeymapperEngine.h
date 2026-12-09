@@ -1,11 +1,11 @@
 /*
- * VAPlayer - keymapper engine
+ * Bouya - keymapper engine
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -17,8 +17,8 @@
  * this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef VAPLAYER_KEYMAPPERENGINE_H
-#define VAPLAYER_KEYMAPPERENGINE_H
+#ifndef BOUYA_KEYMAPPERENGINE_H
+#define BOUYA_KEYMAPPERENGINE_H
 
 #include <QObject>
 #include <QSet>
@@ -94,4 +94,4 @@ private:
     QSet<QString> m_pressed;    ///< Currently held qcodes.
 };
 
-#endif // VAPLAYER_KEYMAPPERENGINE_H
+#endif // BOUYA_KEYMAPPERENGINE_H

@@ -1,10 +1,10 @@
-# VAPlayer provisioning tools — tests
+# Bouya provisioning tools — tests
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -24,9 +24,9 @@ import zipfile
 import pytest
 
 from conftest import make_flashable_zip, requires_e2fsprogs
-from vaplayer_tools.errors import FlashError
-from vaplayer_tools.ext4 import Ext4Image
-from vaplayer_tools.flashzip import ZipFlasher, is_flashable
+from bouya_tools.errors import FlashError
+from bouya_tools.ext4 import Ext4Image
+from bouya_tools.flashzip import ZipFlasher, is_flashable
 
 pytestmark = requires_e2fsprogs
 

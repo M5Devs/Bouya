@@ -1,10 +1,10 @@
-# VAPlayer provisioning tools — tests
+# Bouya provisioning tools — tests
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -25,9 +25,9 @@ import struct
 import pytest
 
 from conftest import requires_e2fsprogs
-from vaplayer_tools import android, nativebridge
-from vaplayer_tools.errors import ImageError
-from vaplayer_tools.ext4 import Ext4Image
+from bouya_tools import android, nativebridge
+from bouya_tools.errors import ImageError
+from bouya_tools.ext4 import Ext4Image
 
 pytestmark = requires_e2fsprogs
 
@@ -241,7 +241,7 @@ def test_fetch_prebuilt_writes_nested_layout(tmp_path, monkeypatch):
 def test_fetch_prebuilt_skips_optional_proxy_failures(tmp_path, monkeypatch):
     def flaky(url: str, dest: str) -> str:
         if "proxy" in url:
-            from vaplayer_tools.errors import ToolsError
+            from bouya_tools.errors import ToolsError
             raise ToolsError("404")
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "wb") as fh:

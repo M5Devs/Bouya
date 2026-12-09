@@ -1,10 +1,10 @@
-# VAPlayer provisioning tools — tests
+# Bouya provisioning tools — tests
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -109,7 +109,7 @@ def test_vflash_set_prop(android_like_ext4):
     proc = run_cli("vflash/cli.py", "--image", android_like_ext4,
                    "--set-prop", "ro.test.cli=works")
     assert proc.returncode == 0
-    from vaplayer_tools.ext4 import Ext4Image
+    from bouya_tools.ext4 import Ext4Image
     assert b"ro.test.cli=works" in Ext4Image(android_like_ext4).read_file("/build.prop")
 
 
@@ -216,7 +216,7 @@ def test_inject_arm_no_spoof(android_like_ext4, ndk_source_dir):
     proc = run_cli("inject_arm.py", "--image", android_like_ext4,
                    "--source-dir", ndk_source_dir, "--no-spoof")
     assert proc.returncode == 0
-    from vaplayer_tools.ext4 import Ext4Image
+    from bouya_tools.ext4 import Ext4Image
     bp = Ext4Image(android_like_ext4).read_file("/build.prop")
     assert b"ro.dalvik.vm.native.bridge=libndk_translation.so" in bp
     assert b"ro.product.brand=Android-x86" in bp
@@ -230,7 +230,7 @@ def test_inject_arm_qcow2_writes_back_in_place(android_like_ext4,
     Regression: the flattening step wrote to ``<image>.raw`` and never
     repacked, so a qcow2 target was silently left unmodified.
     """
-    from vaplayer_tools import qcow2
+    from bouya_tools import qcow2
 
     target = str(tmp_path / "system.qcow2")
     qcow2.convert(android_like_ext4, target, fmt="qcow2", compress=False)

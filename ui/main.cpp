@@ -1,11 +1,11 @@
 /*
- * VAPlayer - application entry point
+ * Bouya - application entry point
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -27,9 +27,9 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
 
-    QApplication::setApplicationName(QStringLiteral("VAPlayer"));
-    QApplication::setApplicationDisplayName(QStringLiteral("VAPlayer"));
-    QApplication::setOrganizationName(QStringLiteral("VAPlayer"));
+    QApplication::setApplicationName(QStringLiteral("Bouya"));
+    QApplication::setApplicationDisplayName(QStringLiteral("Bouya"));
+    QApplication::setOrganizationName(QStringLiteral("Bouya"));
     QApplication::setApplicationVersion(QStringLiteral("0.1.0"));
 
     // Prefer a dark base style where available; the widget stylesheet refines
@@ -37,7 +37,7 @@ int main(int argc, char *argv[])
     if (QStyleFactory::keys().contains(QStringLiteral("Fusion"), Qt::CaseInsensitive))
         QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
 
-    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/vaplayer.svg")));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/bouya.svg")));
 
     MainWindow window;
     window.show();

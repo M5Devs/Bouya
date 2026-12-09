@@ -1,11 +1,11 @@
 /*
- * VAPlayer - end-to-end core bridge integration test
+ * Bouya - end-to-end core bridge integration test
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -30,7 +30,7 @@
 #include <QTest>
 
 /**
- * Drives the real EmulatorRunner and QmpClient against an actual vaplayer-core
+ * Drives the real EmulatorRunner and QmpClient against an actual bouya-core
  * binary.  The test is skipped when the binary is not present, so a UI-only
  * checkout still passes.
  */
@@ -53,15 +53,15 @@ private:
 void TestCoreIntegration::initTestCase()
 {
     // Keep the device-probe cache out of the user's real settings file.
-    QCoreApplication::setOrganizationName(QStringLiteral("VAPlayerTest"));
-    QCoreApplication::setApplicationName(QStringLiteral("VAPlayerTest"));
+    QCoreApplication::setOrganizationName(QStringLiteral("BouyaTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("BouyaTest"));
 
     // CI passes an explicit path to a staged core.  An in-tree build has no
     // such variable, so fall back to the location the core is built in.
-    m_corePath = qEnvironmentVariable("VAPLAYER_CORE");
+    m_corePath = qEnvironmentVariable("BOUYA_CORE");
     if (m_corePath.isEmpty()) {
-#ifdef VAPLAYER_DEFAULT_CORE
-        const QString candidate = QStringLiteral(VAPLAYER_DEFAULT_CORE);
+#ifdef BOUYA_DEFAULT_CORE
+        const QString candidate = QStringLiteral(BOUYA_DEFAULT_CORE);
         if (QFileInfo::exists(candidate))
             m_corePath = QFileInfo(candidate).canonicalFilePath();
 #endif
@@ -71,9 +71,9 @@ void TestCoreIntegration::initTestCase()
     // correct.  If a path was given but does not work, fail rather than skip,
     // otherwise a broken build passes CI while testing nothing.
     if (m_corePath.isEmpty())
-        QSKIP("vaplayer-core not found; set VAPLAYER_CORE to run this test");
+        QSKIP("bouya-core not found; set BOUYA_CORE to run this test");
     QVERIFY2(QFileInfo(m_corePath).isExecutable(),
-             qPrintable(QStringLiteral("vaplayer-core is not executable: %1")
+             qPrintable(QStringLiteral("bouya-core is not executable: %1")
                             .arg(m_corePath)));
 }
 
@@ -181,7 +181,7 @@ void TestCoreIntegration::coreAdvertisesVirtio9p()
     EmulatorRunner runner;
     runner.setConfig(config);
     QVERIFY2(runner.supportsDevice(QStringLiteral("virtio-9p-pci")),
-             "vaplayer-core was built without VirtFS: rebuild core/ with "
+             "bouya-core was built without VirtFS: rebuild core/ with "
              "--enable-virtfs");
 }
 
@@ -198,7 +198,7 @@ void TestCoreIntegration::sharedFolderDeviceIsInstantiated()
     {
         QFile marker(hostFile);
         QVERIFY(marker.open(QIODevice::WriteOnly));
-        marker.write("vaplayer-9p-marker");
+        marker.write("bouya-9p-marker");
     }
 
     EmulatorConfig config;
@@ -209,7 +209,7 @@ void TestCoreIntegration::sharedFolderDeviceIsInstantiated()
     config.enableTablet = false;
     config.emulatorPath = m_corePath;
     config.sharedFolderPath = shareDir.path();
-    config.sharedFolderTag = QStringLiteral("vaplayer_share");
+    config.sharedFolderTag = QStringLiteral("bouya_share");
 
     EmulatorRunner runner;
     runner.setConfig(config);
@@ -232,7 +232,7 @@ void TestCoreIntegration::sharedFolderDeviceIsInstantiated()
     const QString tree = replySpy.takeFirst().at(1).toJsonValue().toString();
     QVERIFY2(tree.contains(QStringLiteral("virtio-9p-pci")),
              qPrintable(QStringLiteral("qtree had no 9p device:\n") + tree));
-    QVERIFY2(tree.contains(QStringLiteral("fsdev = \"vaplayer_fs\"")),
+    QVERIFY2(tree.contains(QStringLiteral("fsdev = \"bouya_fs\"")),
              qPrintable(QStringLiteral("qtree had no 9p fsdev:\n") + tree));
 
     client.disconnectFromServer();

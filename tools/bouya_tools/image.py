@@ -1,10 +1,10 @@
-# VAPlayer provisioning tools
+# Bouya provisioning tools
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -226,7 +226,7 @@ def prepare_system_image(unpacked: UnpackedImage, workdir: str, *,
 def make_qcow2(raw_path: str, dest: str, *,
                compress: bool = False,
                log=lambda msg: None) -> str:
-    """Convert a raw system image into a sparse qcow2 ready for vaplayer-core.
+    """Convert a raw system image into a sparse qcow2 ready for bouya-core.
 
     ``compress`` produces a smaller, read-only image; leave it off for a base
     image that will be overlaid with a writable data disk at run time.

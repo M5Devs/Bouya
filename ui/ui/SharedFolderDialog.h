@@ -1,11 +1,11 @@
 /*
- * VAPlayer - shared folder dialog
+ * Bouya - shared folder dialog
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -17,8 +17,8 @@
  * this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef VAPLAYER_SHAREDFOLDERDIALOG_H
-#define VAPLAYER_SHAREDFOLDERDIALOG_H
+#ifndef BOUYA_SHAREDFOLDERDIALOG_H
+#define BOUYA_SHAREDFOLDERDIALOG_H
 
 #include <QDialog>
 #include <QString>
@@ -59,11 +59,11 @@ public:
     /** True when the user asked for a sync by accepting the dialog. */
     bool syncRequested() const { return m_syncRequested; }
 
-    /** Default shared directory: ``~/.vaplayer/shared``. */
+    /** Default shared directory: ``~/.bouya/shared``. */
     static QString defaultFolderPath();
 
     /** Guest mount point exposed over VirtFS. */
-    static QString guestMountPoint() { return QStringLiteral("/mnt/vaplayer"); }
+    static QString guestMountPoint() { return QStringLiteral("/mnt/bouya"); }
 
     /** Guest directory ADB sync copies into. */
     static QString guestSyncTarget()
@@ -95,4 +95,4 @@ private:
     bool m_syncRequested = false;
 };
 
-#endif // VAPLAYER_SHAREDFOLDERDIALOG_H
+#endif // BOUYA_SHAREDFOLDERDIALOG_H

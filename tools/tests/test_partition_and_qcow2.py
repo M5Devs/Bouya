@@ -1,10 +1,10 @@
-# VAPlayer provisioning tools — tests
+# Bouya provisioning tools — tests
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -22,9 +22,9 @@ from __future__ import annotations
 import pytest
 
 from conftest import requires_e2fsprogs, requires_qemu_img
-from vaplayer_tools import android, qcow2
-from vaplayer_tools.errors import ImageError
-from vaplayer_tools.partition import probe
+from bouya_tools import android, qcow2
+from bouya_tools.errors import ImageError
+from bouya_tools.partition import probe
 
 
 # ---------------------------------------------------------------------------
@@ -178,9 +178,9 @@ def test_buildprop_roundtrip_from_bytes():
 
 def test_buildprop_update_with_comment():
     bp = android.BuildProp("ro.a=1\n")
-    bp.update({"ro.b": "2"}, comment="VAPlayer")
+    bp.update({"ro.b": "2"}, comment="Bouya")
     out = bp.to_bytes().decode()
-    assert "# VAPlayer" in out
+    assert "# Bouya" in out
     assert "ro.b=2" in out
 
 

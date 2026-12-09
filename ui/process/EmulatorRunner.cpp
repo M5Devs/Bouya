@@ -1,11 +1,11 @@
 /*
- * VAPlayer - emulator process manager
+ * Bouya - emulator process manager
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -33,9 +33,9 @@
 namespace {
 
 #ifdef Q_OS_WIN
-constexpr char kExecutableName[] = "vaplayer-core.exe";
+constexpr char kExecutableName[] = "bouya-core.exe";
 #else
-constexpr char kExecutableName[] = "vaplayer-core";
+constexpr char kExecutableName[] = "bouya-core";
 #endif
 
 /** Directory holding the QMP socket; short paths keep UNIX sockets valid. */
@@ -48,10 +48,10 @@ QString runtimeDirectory()
     return QDir::tempPath();
 }
 
-/** KVM device node; VAPLAYER_KVM_DEVICE overrides it for tests/containers. */
+/** KVM device node; BOUYA_KVM_DEVICE overrides it for tests/containers. */
 QString kvmDevicePath()
 {
-    const QString override = qEnvironmentVariable("VAPLAYER_KVM_DEVICE");
+    const QString override = qEnvironmentVariable("BOUYA_KVM_DEVICE");
     return override.isEmpty() ? QStringLiteral("/dev/kvm") : override;
 }
 
@@ -119,7 +119,7 @@ QString EmulatorRunner::resolveEmulatorPath(const QString &overridePath)
             return info.absoluteFilePath();
     }
 
-    // Fall back to PATH so an installed vaplayer-core is found.
+    // Fall back to PATH so an installed bouya-core is found.
     const QString onPath = QStandardPaths::findExecutable(kExecutableName);
     if (!onPath.isEmpty())
         return onPath;
@@ -391,10 +391,10 @@ QStringList EmulatorRunner::buildArguments() const
     if (!m_config.sharedFolderPath.isEmpty()
         && supportsDevice(QStringLiteral("virtio-9p-pci"))) {
         args << QStringLiteral("-fsdev")
-             << QStringLiteral("local,id=vaplayer_fs,path=%1,security_model=none")
+             << QStringLiteral("local,id=bouya_fs,path=%1,security_model=none")
                     .arg(m_config.sharedFolderPath)
              << QStringLiteral("-device")
-             << QStringLiteral("virtio-9p-pci,fsdev=vaplayer_fs,mount_tag=%1")
+             << QStringLiteral("virtio-9p-pci,fsdev=bouya_fs,mount_tag=%1")
                     .arg(m_config.sharedFolderTag);
     }
 
@@ -418,18 +418,18 @@ bool EmulatorRunner::start()
 
     const QString program = resolveEmulatorPath(m_config.emulatorPath);
     if (program.isEmpty()) {
-        emit errorOccurred(tr("Could not find the vaplayer-core binary. "
+        emit errorOccurred(tr("Could not find the bouya-core binary. "
                               "Build core/ first or set its path in Settings."));
         return false;
     }
 
     // A fresh, unique endpoint per run avoids colliding with a stale socket.
 #ifdef Q_OS_WIN
-    m_qmpEndpoint = QStringLiteral("vaplayer-qmp-%1")
+    m_qmpEndpoint = QStringLiteral("bouya-qmp-%1")
                         .arg(QCoreApplication::applicationPid());
 #else
     m_qmpEndpoint = QDir(runtimeDirectory())
-                        .absoluteFilePath(QStringLiteral("vaplayer-qmp-%1.sock")
+                        .absoluteFilePath(QStringLiteral("bouya-qmp-%1.sock")
                                               .arg(QCoreApplication::applicationPid()));
     QFile::remove(m_qmpEndpoint);
 #endif

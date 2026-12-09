@@ -1,10 +1,10 @@
-# VAPlayer provisioning tools — tests
+# Bouya provisioning tools — tests
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -34,8 +34,8 @@ import pytest
 
 from conftest import TOOLS_DIR, make_ext4, requires_e2fsprogs, requires_qemu_img
 
-from vaplayer_tools import image
-from vaplayer_tools.errors import ImageError
+from bouya_tools import image
+from bouya_tools.errors import ImageError
 
 pytestmark = [requires_e2fsprogs, requires_qemu_img]
 
@@ -141,7 +141,7 @@ def test_extract_from_iso(fake_android_iso, tmp_path):
 @requires_iso_tools
 def test_extracted_system_is_valid_ext4(fake_android_iso, tmp_path):
     unpacked = image.extract_from_iso(fake_android_iso, str(tmp_path / "work"))
-    from vaplayer_tools.ext4 import Ext4Image
+    from bouya_tools.ext4 import Ext4Image
     img = Ext4Image(unpacked.system_img)
     assert img.exists("/build.prop")
     assert b"ro.build.version.release=9" in img.read_file("/build.prop")
@@ -279,7 +279,7 @@ def test_fetch_image_cli_end_to_end(fake_android_iso, tmp_path):
     assert proc.returncode == 0, proc.stderr.decode()
     assert os.path.exists(out)
 
-    from vaplayer_tools import qcow2
+    from bouya_tools import qcow2
     assert qcow2.info(out).format == "qcow2"
 
 

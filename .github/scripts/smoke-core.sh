@@ -1,17 +1,17 @@
 #!/bin/sh
 #
-# Boot a staged vaplayer-core and confirm it reaches the QMP handshake.
+# Boot a staged bouya-core and confirm it reaches the QMP handshake.
 #
 # This catches a class of failure that "-device help" does not: the binary can
 # list its devices and still be unable to start a machine because its firmware
 # bundle is missing.  The script exits non-zero unless the core answers
 # query-status over QMP.
 #
-# Usage: smoke-core.sh <path-to-vaplayer-core>
+# Usage: smoke-core.sh <path-to-bouya-core>
 
 set -eu
 
-core="${1:?usage: smoke-core.sh <path-to-vaplayer-core>}"
+core="${1:?usage: smoke-core.sh <path-to-bouya-core>}"
 if [ ! -x "$core" ]; then
     echo "smoke-core: $core is missing or not executable" >&2
     exit 1

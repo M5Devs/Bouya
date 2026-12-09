@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-# VAPlayer provisioning tools
+# Bouya provisioning tools
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -42,11 +42,11 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from vaplayer_tools import android, nativebridge  # noqa: E402
-from vaplayer_tools.errors import ToolsError  # noqa: E402
-from vaplayer_tools import qcow2  # noqa: E402
+from bouya_tools import android, nativebridge  # noqa: E402
+from bouya_tools.errors import ToolsError  # noqa: E402
+from bouya_tools import qcow2  # noqa: E402
 
-DEFAULT_CACHE = os.path.expanduser("~/.cache/vaplayer/ndk")
+DEFAULT_CACHE = os.path.expanduser("~/.cache/bouya/ndk")
 
 
 def build_parser() -> argparse.ArgumentParser:

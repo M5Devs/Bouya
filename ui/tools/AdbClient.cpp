@@ -1,11 +1,11 @@
 /*
- * VAPlayer - ADB helper
+ * Bouya - ADB helper
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -26,7 +26,7 @@
 #include <QStandardPaths>
 
 namespace {
-constexpr char kAdbEnv[] = "VAPLAYER_ADB";
+constexpr char kAdbEnv[] = "BOUYA_ADB";
 } // namespace
 
 AdbClient::AdbClient(QObject *parent)

@@ -1,10 +1,10 @@
-# VAPlayer provisioning tools
+# Bouya provisioning tools
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -287,7 +287,7 @@ def inject(
     build_prop = _find_build_prop(image)
     report_progress(f"patch {build_prop}")
     bp = android.BuildProp(image.read_file(build_prop))
-    bp.update(props, comment="VAPlayer: ARM native bridge / device spoof")
+    bp.update(props, comment="Bouya: ARM native bridge / device spoof")
     image.write_file(build_prop, bp.to_bytes(), mode=0o600)
     report.props_set = props
 

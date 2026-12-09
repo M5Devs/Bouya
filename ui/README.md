@@ -1,6 +1,6 @@
-# VAPlayer UI
+# Bouya UI
 
-A lightweight, cross-platform Qt front-end for `vaplayer-core`, the pruned
+A lightweight, cross-platform Qt front-end for `bouya-core`, the pruned
 x86_64 Android emulator in `../core`.
 
 The interface is a single dark-themed window with an emulator viewport and a
@@ -22,17 +22,17 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-The build produces `build/vaplayer-ui`. Set `-DVAPLAYER_BUILD_TESTS=OFF` to
+The build produces `build/bouya`. Set `-DBOUYA_BUILD_TESTS=OFF` to
 skip the tests, or `-DCMAKE_PREFIX_PATH=/path/to/qt` to select a specific Qt
 installation.
 
 ## Running
 
-The UI locates `vaplayer-core` next to the build tree, or from an explicit path
+The UI locates `bouya-core` next to the build tree, or from an explicit path
 configured in Settings. To point it at a specific binary:
 
 ```sh
-VAPLAYER_CORE=/path/to/vaplayer-core ./build/vaplayer-ui
+BOUYA_CORE=/path/to/bouya-core ./build/bouya
 ```
 
 ## Layout
@@ -66,8 +66,8 @@ output into a console:
   qcow2 is loaded into the emulator automatically.
 
 `ToolRunner` resolves the tools relative to the build tree; override the
-location with `VAPLAYER_TOOLS=/path/to/tools` and the interpreter with
-`VAPLAYER_PYTHON`.
+location with `BOUYA_TOOLS=/path/to/tools` and the interpreter with
+`BOUYA_PYTHON`.
 
 ## Architecture
 
@@ -98,8 +98,8 @@ Four suites run:
 - `emulator_runner` — command-line construction for the configuration matrix.
 - `qmp_client` — the client against an in-process QMP server speaking the real
   wire protocol (handshake, replies, events, errors, key encoding).
-- `core_integration` — the runner and client against a real `vaplayer-core`
-  binary. It skips cleanly when the binary is not built; set `VAPLAYER_CORE`
+- `core_integration` — the runner and client against a real `bouya-core`
+  binary. It skips cleanly when the binary is not built; set `BOUYA_CORE`
   to run it against a specific build.
 - `provisioning` — `ToolRunner` and the two provisioning dialogs against the
   real tools: parsing, process execution, and an end-to-end flash of a package
@@ -116,4 +116,4 @@ Four suites run:
 
 ## License
 
-GPLv3. See `../COPYING`.
+GPLv2. See `../COPYING`.

@@ -1,10 +1,10 @@
-# VAPlayer V-Flash core
+# Bouya V-Flash core
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -42,13 +42,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Callable, Iterator, TypeVar
 
-from vaplayer_tools import android as android_mod
-from vaplayer_tools import qcow2
-from vaplayer_tools.errors import FlashError, ImageError
-from vaplayer_tools.ext4 import Ext4Image, extract_filesystem
-from vaplayer_tools.flashzip import ZipFlasher, FlashReport, is_flashable
-from vaplayer_tools.partition import DiskLayout, probe
-from vaplayer_tools.shell import require_tool, run
+from bouya_tools import android as android_mod
+from bouya_tools import qcow2
+from bouya_tools.errors import FlashError, ImageError
+from bouya_tools.ext4 import Ext4Image, extract_filesystem
+from bouya_tools.flashzip import ZipFlasher, FlashReport, is_flashable
+from bouya_tools.partition import DiskLayout, probe
+from bouya_tools.shell import require_tool, run
 
 # Staging files live beside the image so the final os.replace() is a same-
 # filesystem atomic rename rather than a cross-device copy.

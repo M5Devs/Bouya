@@ -1,10 +1,10 @@
-# VAPlayer UI tests
+# Bouya UI tests
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -17,14 +17,14 @@
 
 # The core bridge and process manager are compiled directly into the test
 # binaries so they can be exercised without linking the whole GUI.
-set(VAPLAYER_TEST_SUPPORT
+set(BOUYA_TEST_SUPPORT
     ${CMAKE_SOURCE_DIR}/core_bridge/QmpClient.cpp
     ${CMAKE_SOURCE_DIR}/process/EmulatorRunner.cpp
     ${CMAKE_SOURCE_DIR}/tools/ToolRunner.cpp
 )
 
 # Keymapper model, engine and overlay.  The overlay needs Qt Widgets.
-set(VAPLAYER_KEYMAPPER_SUPPORT
+set(BOUYA_KEYMAPPER_SUPPORT
     ${CMAKE_SOURCE_DIR}/core_bridge/QmpClient.cpp
     ${CMAKE_SOURCE_DIR}/keymapper/Keymap.cpp
     ${CMAKE_SOURCE_DIR}/keymapper/KeymapperEngine.cpp
@@ -33,7 +33,7 @@ set(VAPLAYER_KEYMAPPER_SUPPORT
 
 add_executable(test_emulator_runner
     test_emulator_runner.cpp
-    ${VAPLAYER_TEST_SUPPORT}
+    ${BOUYA_TEST_SUPPORT}
 )
 
 target_include_directories(test_emulator_runner PRIVATE
@@ -42,7 +42,7 @@ target_include_directories(test_emulator_runner PRIVATE
 
 add_executable(test_qmp_client
     test_qmp_client.cpp
-    ${VAPLAYER_TEST_SUPPORT}
+    ${BOUYA_TEST_SUPPORT}
 )
 
 target_include_directories(test_qmp_client PRIVATE
@@ -51,7 +51,7 @@ target_include_directories(test_qmp_client PRIVATE
 
 add_executable(test_core_integration
     test_core_integration.cpp
-    ${VAPLAYER_TEST_SUPPORT}
+    ${BOUYA_TEST_SUPPORT}
 )
 
 target_include_directories(test_core_integration PRIVATE
@@ -74,7 +74,7 @@ target_include_directories(test_provisioning PRIVATE
 # Keymapper engine/overlay tests (Qt Widgets for the overlay).
 add_executable(test_keymapper
     test_keymapper.cpp
-    ${VAPLAYER_KEYMAPPER_SUPPORT}
+    ${BOUYA_KEYMAPPER_SUPPORT}
 )
 
 target_include_directories(test_keymapper PRIVATE
@@ -100,7 +100,7 @@ target_include_directories(test_task_e PRIVATE
     ${CMAKE_SOURCE_DIR}
 )
 
-if(VAPLAYER_QT_VERSION EQUAL 6)
+if(BOUYA_QT_VERSION EQUAL 6)
     target_link_libraries(test_emulator_runner PRIVATE
         Qt6::Core Qt6::Network Qt6::Test)
     target_link_libraries(test_qmp_client PRIVATE
@@ -144,7 +144,7 @@ set_tests_properties(task_e PROPERTIES
     TIMEOUT 120
 )
 
-# The integration test needs a built vaplayer-core.  It reads VAPLAYER_CORE
+# The integration test needs a built bouya-core.  It reads BOUYA_CORE
 # from the environment so CI can point it at a staged core, and falls back to
 # this compiled-in path for an in-tree build.  Setting the variable as a test
 # property would shadow the caller's environment, so it is a compile definition
@@ -152,7 +152,7 @@ set_tests_properties(task_e PROPERTIES
 add_test(NAME core_integration COMMAND test_core_integration)
 set_tests_properties(core_integration PROPERTIES TIMEOUT 120)
 target_compile_definitions(test_core_integration PRIVATE
-    VAPLAYER_DEFAULT_CORE="${CMAKE_SOURCE_DIR}/../core/build/vaplayer-core"
+    BOUYA_DEFAULT_CORE="${CMAKE_SOURCE_DIR}/../core/build/bouya-core"
 )
 
 # Runs under a virtual display when the platform plugin requires one.

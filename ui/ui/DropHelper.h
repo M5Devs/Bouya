@@ -1,11 +1,11 @@
 /*
- * VAPlayer - drag & drop classification helpers
+ * Bouya - drag & drop classification helpers
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -17,8 +17,8 @@
  * this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef VAPLAYER_DROPHELPER_H
-#define VAPLAYER_DROPHELPER_H
+#ifndef BOUYA_DROPHELPER_H
+#define BOUYA_DROPHELPER_H
 
 #include <QString>
 #include <QStringList>
@@ -48,4 +48,4 @@ QString dropDestination(const QString &fileName);
 /** Human readable label for a drop action, used in status messages. */
 QString dropActionLabel(DropAction action);
 
-#endif // VAPLAYER_DROPHELPER_H
+#endif // BOUYA_DROPHELPER_H

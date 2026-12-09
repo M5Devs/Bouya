@@ -1,26 +1,33 @@
-# VAPlayer
+# Bouya
 
-VAPlayer is an x86_64 system emulator for Android virtualisation, built on a
-pruned QEMU source tree.
+Bouya is a cross-platform **OUYA & classic 32-bit Android console emulator**.
+It pairs a pruned QEMU emulation core with a native Qt 6 front-end, and is
+derived from the VAPlayer project.
+
+Bouya is licensed under the **GNU General Public License v2.0**. That matches
+the licence of the QEMU components it embeds, which are GPLv2 (some parts
+GPLv2-only), so the whole tree stays licence-compatible. See `COPYING`.
 
 ## Layout
 
 - `core/` — trimmed QEMU tree (upstream `qemu.git`) used to build the
-  `vaplayer-core` binary.
-- `ui/` — Qt 6 desktop front-end that drives `vaplayer-core` over QMP. The
-  sidebar exposes **V-Flash** (inspect / flash an image) and **ROM Manager**
-  (download, prepare, and inject the ARM bridge). See `ui/README.md`.
+  `bouya-core` binary. Pure C, no Qt, no C++.
+- `ui/` — Qt 6 desktop front-end (`bouya`) that drives `bouya-core` over QMP.
+  The sidebar exposes **V-Flash** (inspect / flash an image) and **ROM
+  Manager** (download, prepare, and inject the ARM bridge). See `ui/README.md`.
 - `tools/` — provisioning tools: fetch and unpack a base Android image,
   inject ARM translation, and flash images offline. See `tools/README.md`.
-- `COPYING`, `COPYING.LIB` — GPLv3 / LGPLv2 licenses inherited from QEMU.
+- `COPYING`, `COPYING.LIB` — GPLv2 / LGPLv2 licences inherited from QEMU.
 
 ## Pruning
 
-The `core/` tree is reduced to what x86_64 system emulation needs:
+The `core/` tree is reduced to what system emulation needs:
 
-- Only the `x86_64-softmmu` target (`target/i386`) is kept.
-- Legacy guest architectures (arm, mips, riscv, ppc, sparc, s390x, hppa,
-  loongarch, hexagon, ...) and their devices are removed.
+- Only the `x86_64-softmmu` target (`target/i386`) is built today; the build
+  is laid out so additional softmmu targets (for example `arm-softmmu` for the
+  native Android ARM64 port) can be added without restructuring.
+- Legacy guest architectures (mips, riscv, ppc, sparc, s390x, hppa, loongarch,
+  hexagon, ...) and their devices are removed.
 - `docs/` and `tests/` are removed; unused subprojects and legacy devices
   (floppy, IDE, SCSI, legacy NICs) are pruned.
 - Firmware blobs in `pc-bios/` are limited to the x86_64 set.
@@ -48,11 +55,21 @@ mkdir -p build && cd build
 ninja
 ```
 
-The result is `build/vaplayer-core`. Hardware acceleration is provided by
+The result is `build/bouya-core`. Hardware acceleration is provided by
 WHPX (Windows), KVM (Linux) and HVF (macOS), with TCG as the portable
 fallback; the UI probes `-accel help` and picks the fastest backend the host
 actually exposes. User-mode networking (ADB port forwarding) needs
 `libslirp-dev` at build time and is enabled with `--enable-slirp`.
+
+### Building the Qt front-end
+
+```sh
+cmake -S ui -B ui/build -DCMAKE_BUILD_TYPE=Release
+cmake --build ui/build -j"$(nproc)"
+```
+
+The result is `ui/build/bouya`. It needs Qt 6 (`qt6-base-dev`,
+`qt6-base-dev-tools`, `qt6-qpa-plugins` on Debian/Ubuntu).
 
 ### Running the core outside the build tree
 
@@ -69,7 +86,7 @@ firmware rather than the symlinks:
 ```sh
 dest=/path/to/install/bin
 mkdir -p "$dest/qemu-bundle/usr/local/share"
-install -m 0755 core/build/vaplayer-core "$dest/"
+install -m 0755 core/build/bouya-core "$dest/"
 cp -r core/pc-bios "$dest/qemu-bundle/usr/local/share/qemu"
 ```
 
@@ -77,3 +94,10 @@ The release archive and the CI artifact are laid out this way already.
 `.github/scripts/stage-core.sh` performs the same copy, and
 `.github/scripts/smoke-core.sh` boots a staged core to confirm it can
 start a machine.
+
+## Licence
+
+Bouya is distributed under the GNU General Public License, version 2. See
+`COPYING` for the full text. The `core/` tree is QEMU, whose own `LICENSE`
+file describes the mixed GPLv2 / GPLv2-or-later licensing of individual
+files; everything added by the Bouya project is GPLv2 or later.

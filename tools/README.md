@@ -1,7 +1,7 @@
-# VAPlayer provisioning tools
+# Bouya provisioning tools
 
 Everything needed to get a bootable Android guest onto disk for
-`vaplayer-core`, to give that guest ARM application support, and to modify it
+`bouya-core`, to give that guest ARM application support, and to modify it
 afterwards — all **offline**, with no loop device, no `mount`, and no root.
 
 ```
@@ -12,7 +12,7 @@ tools/
 │   ├── engine.py             image session, tree/extract, flash, write-back
 │   └── cli.py                the `vflash` command
 ├── bin/vflash                shell entry point for vflash
-├── vaplayer_tools/           shared library
+├── bouya_tools/           shared library
 │   ├── shell.py              subprocess helpers, tool discovery
 │   ├── partition.py          MBR/GPT parsing, ext4 offset discovery
 │   ├── ext4.py               debugfs-backed ext4 read/write engine
@@ -26,7 +26,7 @@ tools/
 
 ## Why offline editing
 
-VAPlayer runs the emulator on the same host that prepares the images. A loop
+Bouya runs the emulator on the same host that prepares the images. A loop
 device or `mount` would need root and would conflict with the running guest, so
 the tools edit ext4 filesystems directly through `debugfs`. Writing to a
 filesystem this way updates inodes and block bitmaps but leaves the superblock's
@@ -62,7 +62,7 @@ unpacks the raw ext4 `system.img` from the SquashFS, normalises Android sparse
 images to raw, converts to a sparse `qcow2`, and verifies the result with
 `qemu-img check`.
 
-Known sources are in `vaplayer_tools/image.py`; pass any URL to `--image` to use
+Known sources are in `bouya_tools/image.py`; pass any URL to `--image` to use
 another build.
 
 ## 2. ARM application support
@@ -145,4 +145,4 @@ example `/usr/bin/python3` on Debian/Ubuntu).
 
 ## License
 
-GPL-3.0-or-later, matching the rest of VAPlayer. See `../COPYING`.
+GPL-2.0-or-later, matching the rest of Bouya. See `../COPYING`.

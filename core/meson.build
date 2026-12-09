@@ -4421,14 +4421,14 @@ foreach target : target_dirs
       multi_target_crates += main_rs
     endif
     execs = [{
-      'name': 'vaplayer-core',
+      'name': 'bouya-core',
       'win_subsystem': 'console',
       'sources': [main_rs, files('system/main.c')],
       'dependencies': [sdl, target_stubs],
     }]
     if host_os == 'windows' and (sdl.found() or gtk.found())
       execs += [{
-        'name': 'vaplayer-core-w',
+        'name': 'bouya-core-w',
         'win_subsystem': 'windows',
         'sources': [main_rs, files('system/main.c')],
         'dependencies': [sdl, target_stubs],
@@ -4437,7 +4437,7 @@ foreach target : target_dirs
     if get_option('fuzzing')
       specific_fuzz = specific_fuzz_ss.apply(config_target, strict: false)
       execs += [{
-        'name': 'vaplayer-fuzz',
+        'name': 'bouya-fuzz',
         'win_subsystem': 'console',
         'sources': [main_rs, specific_fuzz.sources()],
         'dependencies': specific_fuzz.dependencies(),
@@ -4445,7 +4445,7 @@ foreach target : target_dirs
     endif
   else
     execs = [{
-      'name': 'vaplayer-core',
+      'name': 'bouya-core',
       'win_subsystem': 'console',
       'sources': [],
       'dependencies': [target_stubs]
@@ -4495,7 +4495,7 @@ foreach target : target_dirs
 
     traceable += [{
       'exe': exe['name'],
-      'probe-prefix': 'vaplayer.' + target_type + '.' + target_name,
+      'probe-prefix': 'bouya.' + target_type + '.' + target_name,
     }]
 
   endforeach

@@ -1,11 +1,11 @@
 /*
- * VAPlayer - emulator process manager
+ * Bouya - emulator process manager
  *
- * Copyright (C) 2026 VAPlayer contributors
+ * Copyright (C) 2026 Bouya contributors
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
+ * Foundation, either version 2 of the License, or (at your option) any later
  * version.
  *
  * This program is distributed in the hope that it will be useful, but WITHOUT
@@ -17,8 +17,8 @@
  * this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef VAPLAYER_EMULATORRUNNER_H
-#define VAPLAYER_EMULATORRUNNER_H
+#ifndef BOUYA_EMULATORRUNNER_H
+#define BOUYA_EMULATORRUNNER_H
 
 #include <QObject>
 #include <QString>
@@ -28,7 +28,7 @@ class QProcess;
 
 /**
  * Describes a single emulator invocation.  The values map directly onto the
- * command line passed to vaplayer-core.
+ * command line passed to bouya-core.
  */
 struct EmulatorConfig
 {
@@ -57,15 +57,15 @@ struct EmulatorConfig
 
     /**
      * Host directory exported to the guest over VirtFS (``-virtfs``).  The
-     * guest mounts it as a 9p filesystem; VAPlayer uses it as the shared
+     * guest mounts it as a 9p filesystem; Bouya uses it as the shared
      * folder that files dropped on the host appear in.
      */
     QString sharedFolderPath;
-    QString sharedFolderTag = QStringLiteral("vaplayer");
+    QString sharedFolderTag = QStringLiteral("bouya");
 };
 
 /**
- * Launches and supervises a vaplayer-core process.
+ * Launches and supervises a bouya-core process.
  *
  * The runner owns the child process, forwards its console output as logLine()
  * signals and exposes the QMP endpoint so the UI can drive the guest.
@@ -89,7 +89,7 @@ public:
     void setConfig(const EmulatorConfig &config);
     EmulatorConfig config() const { return m_config; }
 
-    /** Locate the vaplayer-core binary, honouring config.emulatorPath. */
+    /** Locate the bouya-core binary, honouring config.emulatorPath. */
     static QString resolveEmulatorPath(const QString &overridePath = QString());
 
     /**
@@ -194,4 +194,4 @@ private:
     mutable QStringList m_availableDevices;
 };
 
-#endif // VAPLAYER_EMULATORRUNNER_H
+#endif // BOUYA_EMULATORRUNNER_H

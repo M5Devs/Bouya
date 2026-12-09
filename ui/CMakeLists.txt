@@ -1,10 +1,10 @@
-# VAPlayer Qt user interface
+# Bouya Qt user interface
 #
-# Copyright (C) 2026 VAPlayer contributors
+# Copyright (C) 2026 Bouya contributors
 #
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
-# Foundation, either version 3 of the License, or (at your option) any later
+# Foundation, either version 2 of the License, or (at your option) any later
 # version.
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
@@ -17,9 +17,9 @@
 
 cmake_minimum_required(VERSION 3.16)
 
-project(VAPlayer
+project(Bouya
     VERSION 0.1.0
-    DESCRIPTION "Qt front-end for the VAPlayer x86_64 Android emulator"
+    DESCRIPTION "Qt front-end for the Bouya x86_64 Android emulator"
     LANGUAGES CXX
 )
 
@@ -45,10 +45,10 @@ if(NOT Qt6_FOUND)
 endif()
 
 if(Qt6_FOUND)
-    set(VAPLAYER_QT_VERSION 6)
+    set(BOUYA_QT_VERSION 6)
     set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 elseif(Qt5_FOUND)
-    set(VAPLAYER_QT_VERSION 5)
+    set(BOUYA_QT_VERSION 5)
     set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 else()
     message(FATAL_ERROR
@@ -56,9 +56,9 @@ else()
         "Install qt6-base-dev or qtbase5-dev.")
 endif()
 
-message(STATUS "VAPlayer UI: building against Qt${VAPLAYER_QT_VERSION}")
+message(STATUS "Bouya UI: building against Qt${BOUYA_QT_VERSION}")
 
-set(VAPLAYER_SOURCES
+set(BOUYA_SOURCES
     core_bridge/QmpClient.cpp
     keymapper/Keymap.cpp
     keymapper/KeymapperEngine.cpp
@@ -77,7 +77,7 @@ set(VAPLAYER_SOURCES
     main.cpp
 )
 
-set(VAPLAYER_HEADERS
+set(BOUYA_HEADERS
     core_bridge/QmpClient.h
     keymapper/Keymap.h
     keymapper/KeymapperEngine.h
@@ -95,24 +95,24 @@ set(VAPLAYER_HEADERS
     ui/ViewportWidget.h
 )
 
-set(VAPLAYER_FORMS
+set(BOUYA_FORMS
     ui/MainWindow.ui
     ui/SettingsDialog.ui
 )
 
-add_executable(vaplayer-ui
-    ${VAPLAYER_SOURCES}
-    ${VAPLAYER_HEADERS}
-    ${VAPLAYER_FORMS}
+add_executable(bouya
+    ${BOUYA_SOURCES}
+    ${BOUYA_HEADERS}
+    ${BOUYA_FORMS}
     resources/resources.qrc
 )
 
-target_include_directories(vaplayer-ui PRIVATE
+target_include_directories(bouya PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
 if(WIN32)
-    target_compile_definitions(vaplayer-ui PRIVATE
+    target_compile_definitions(bouya PRIVATE
         NOMINMAX
         WIN32_LEAN_AND_MEAN
     )
@@ -120,46 +120,46 @@ endif()
 
 # Copy the keymapper profiles next to the build-tree binary so the shipped
 # default profile resolves during development.
-add_custom_command(TARGET vaplayer-ui POST_BUILD
+add_custom_command(TARGET bouya POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/profiles"
-        "$<TARGET_FILE_DIR:vaplayer-ui>/profiles"
+        "$<TARGET_FILE_DIR:bouya>/profiles"
     COMMENT "Copying keymapper profiles")
 
 # ---------------------------------------------------------------------------
 # Link against the selected Qt major version.
 # ---------------------------------------------------------------------------
-if(VAPLAYER_QT_VERSION EQUAL 6)
-    target_link_libraries(vaplayer-ui PRIVATE
+if(BOUYA_QT_VERSION EQUAL 6)
+    target_link_libraries(bouya PRIVATE
         Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
 else()
-    target_link_libraries(vaplayer-ui PRIVATE
+    target_link_libraries(bouya PRIVATE
         Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network)
 endif()
 
 # ---------------------------------------------------------------------------
 # Tests (optional; only built when Qt Test is available).
 # ---------------------------------------------------------------------------
-option(VAPLAYER_BUILD_TESTS "Build the VAPlayer UI unit tests" ON)
+option(BOUYA_BUILD_TESTS "Build the Bouya UI unit tests" ON)
 
-if(VAPLAYER_BUILD_TESTS)
-    if(VAPLAYER_QT_VERSION EQUAL 6)
+if(BOUYA_BUILD_TESTS)
+    if(BOUYA_QT_VERSION EQUAL 6)
         find_package(Qt6 QUIET COMPONENTS Test)
-        set(VAPLAYER_QT_TEST Qt6::Test)
+        set(BOUYA_QT_TEST Qt6::Test)
     else()
         find_package(Qt5 QUIET COMPONENTS Test)
-        set(VAPLAYER_QT_TEST Qt5::Test)
+        set(BOUYA_QT_TEST Qt5::Test)
     endif()
 
-    if(TARGET ${VAPLAYER_QT_TEST})
+    if(TARGET ${BOUYA_QT_TEST})
         enable_testing()
         add_subdirectory(tests)
     else()
-        message(STATUS "Qt Test not found: skipping VAPlayer UI tests")
+        message(STATUS "Qt Test not found: skipping Bouya UI tests")
     endif()
 endif()
 
-install(TARGETS vaplayer-ui RUNTIME DESTINATION bin)
+install(TARGETS bouya RUNTIME DESTINATION bin)
 
 # Ship the keymapper profiles next to the binary so the default is found
 # through QCoreApplication::applicationDirPath().

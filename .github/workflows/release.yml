@@ -1,22 +1,22 @@
-# VAPlayer release
+# Bouya release
 #
-# Copyright (C) 2026 VAPlayer contributors
-# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Bouya contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Publishes a GitHub Release whenever a version tag is pushed.  The archive
 # contains the two binaries the project ships plus everything they load at
 # runtime:
 #
-#   bin/vaplayer-core                     pruned QEMU core (x86_64-softmmu)
+#   bin/bouya-core                     pruned QEMU core (x86_64-softmmu)
 #   bin/qemu-bundle/usr/local/share/qemu  firmware and keymaps the core loads
-#   bin/vaplayer-ui                       Qt front end
+#   bin/bouya                       Qt front end
 #   bin/profiles/default.json             keymapper profile the UI looks for
 #
 # The bundle path is not cosmetic: a relocated core resolves its data files
 # under "$exec_dir/qemu-bundle/<prefix>/share/qemu".  Ship it anywhere else and
 # the core cannot find bios-256k.bin and will not boot a machine.
 #
-# Qt6 is a runtime dependency of vaplayer-ui and is intentionally not bundled;
+# Qt6 is a runtime dependency of bouya and is intentionally not bundled;
 # the release notes say which distribution packages provide it.
 
 name: Release
@@ -92,11 +92,11 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -eu
-          root="vaplayer-${VERSION}-linux-x86_64"
+          root="bouya-${VERSION}-linux-x86_64"
           rm -rf "$root" "$root.tar.gz" "$root.tar.gz.sha256"
 
           .github/scripts/stage-core.sh core "$root/bin"
-          install -m 0755 ui/build/vaplayer-ui "$root/bin/vaplayer-ui"
+          install -m 0755 ui/build/bouya "$root/bin/bouya"
           install -D -m 0644 ui/profiles/default.json \
             "$root/bin/profiles/default.json"
           install -m 0644 README.md COPYING "$root/"
@@ -108,14 +108,14 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           .github/scripts/smoke-core.sh \
-            "vaplayer-${VERSION}-linux-x86_64/bin/vaplayer-core"
+            "bouya-${VERSION}-linux-x86_64/bin/bouya-core"
 
       - name: Create the archive
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -eu
-          root="vaplayer-${VERSION}-linux-x86_64"
+          root="bouya-${VERSION}-linux-x86_64"
           tar -czf "$root.tar.gz" "$root"
           sha256sum "$root.tar.gz" > "$root.tar.gz.sha256"
 
@@ -126,22 +126,22 @@ jobs:
 
           | Path | Description |
           | --- | --- |
-          | `bin/vaplayer-core` | Pruned QEMU core, `x86_64-softmmu`, VirtFS + user-mode networking |
+          | `bin/bouya-core` | Pruned QEMU core, `x86_64-softmmu`, VirtFS + user-mode networking |
           | `bin/qemu-bundle/` | Firmware and keymaps the core loads at runtime |
-          | `bin/vaplayer-ui` | Qt front end |
+          | `bin/bouya` | Qt front end |
           | `bin/profiles/default.json` | Default keymapper profile |
 
-          Unpack the archive and run `bin/vaplayer-ui`. Keep the directory layout
+          Unpack the archive and run `bin/bouya`. Keep the directory layout
           intact: the core finds its firmware through `bin/qemu-bundle/`.
 
           ## Requirements
 
-          `vaplayer-ui` links against Qt 6 at runtime:
+          `bouya` links against Qt 6 at runtime:
 
           * Debian/Ubuntu: `qt6-base-dev-tools qt6-qpa-plugins`
           * Fedora: `qt6-qtbase-gui`
 
-          `vaplayer-core` needs `libglib-2.0`, `libpixman-1`, `zlib` and
+          `bouya-core` needs `libglib-2.0`, `libpixman-1`, `zlib` and
           `libslirp` at runtime. The first three are present on a stock
           desktop; install `libslirp0` (Debian/Ubuntu) or `libslirp`
           (Fedora/Arch) for ADB port forwarding.
@@ -149,7 +149,7 @@ jobs:
           ## Verify
 
           ```
-          sha256sum -c vaplayer-*.tar.gz.sha256
+          sha256sum -c bouya-*.tar.gz.sha256
           ```
           EOF
 
@@ -160,7 +160,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -eu
-          archive="vaplayer-${VERSION}-linux-x86_64.tar.gz"
+          archive="bouya-${VERSION}-linux-x86_64.tar.gz"
 
           # Re-running the workflow for an existing tag replaces the assets.
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -168,7 +168,7 @@ jobs:
             exit 0
           fi
 
-          args=(--title "VAPlayer ${TAG}" --generate-notes
+          args=(--title "Bouya ${TAG}" --generate-notes
                 --notes "$(cat /tmp/extra-notes.md)")
           previous="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
           if [ -n "$previous" ]; then

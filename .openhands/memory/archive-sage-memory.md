@@ -1,5 +1,5 @@
 # Archived project memory: SAGE (unrelated repo)
-# Moved out of MEMORY.md on 2026-11-12; this workspace is now VAPlayer.
+# Moved out of MEMORY.md on 2026-11-12; this workspace is now Bouya.
 
 # Project memory (SAGE)
 

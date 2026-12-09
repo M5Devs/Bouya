@@ -1,7 +1,7 @@
-# VAPlayer continuous integration
+# Bouya continuous integration
 #
-# Copyright (C) 2026 VAPlayer contributors
-# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Bouya contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Builds and tests the three parts of the tree on every push and pull request:
 #   * core/  - the pruned QEMU emulation core (x86_64-softmmu, VirtFS enabled)
@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   core:
-    name: Build vaplayer-core
+    name: Build bouya-core
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -73,12 +73,12 @@ jobs:
       - name: Verify virtio-9p-pci and user networking are compiled in
         working-directory: core
         run: |
-          ./build/vaplayer-core -device help | tee /tmp/devices.txt
+          ./build/bouya-core -device help | tee /tmp/devices.txt
           grep -q 'name "virtio-9p-pci"' /tmp/devices.txt \
-            || { echo 'virtio-9p-pci missing from vaplayer-core'; exit 1; }
-          ./build/vaplayer-core -netdev help | tee /tmp/netdevs.txt
+            || { echo 'virtio-9p-pci missing from bouya-core'; exit 1; }
+          ./build/bouya-core -netdev help | tee /tmp/netdevs.txt
           grep -qx 'user' /tmp/netdevs.txt \
-            || { echo 'user (slirp) netdev missing from vaplayer-core'; exit 1; }
+            || { echo 'user (slirp) netdev missing from bouya-core'; exit 1; }
 
       # The core loads firmware from a bundle beside the binary, so the artifact
       # has to carry both.  Without it the core cannot start a machine.
@@ -86,12 +86,12 @@ jobs:
         run: .github/scripts/stage-core.sh core "${{ github.workspace }}/core-stage"
 
       - name: Smoke-test the staged core
-        run: .github/scripts/smoke-core.sh "${{ github.workspace }}/core-stage/vaplayer-core"
+        run: .github/scripts/smoke-core.sh "${{ github.workspace }}/core-stage/bouya-core"
 
       - name: Upload the staged core
         uses: actions/upload-artifact@v4
         with:
-          name: vaplayer-core
+          name: bouya-core
           path: core-stage
           if-no-files-found: error
 
@@ -130,11 +130,11 @@ jobs:
       - name: Download the staged core
         uses: actions/download-artifact@v4
         with:
-          name: vaplayer-core
+          name: bouya-core
           path: core-stage
 
       - name: Make the core executable
-        run: chmod +x core-stage/vaplayer-core
+        run: chmod +x core-stage/bouya-core
 
       - name: Configure the UI
         run: cmake -S ui -B ui/build -DCMAKE_BUILD_TYPE=Release
@@ -146,5 +146,5 @@ jobs:
         working-directory: ui/build
         env:
           QT_QPA_PLATFORM: offscreen
-          VAPLAYER_CORE: ${{ github.workspace }}/core-stage/vaplayer-core
+          BOUYA_CORE: ${{ github.workspace }}/core-stage/bouya-core
         run: ctest --output-on-failure
