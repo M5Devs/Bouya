@@ -18,6 +18,7 @@
  */
 
 #include "core_bridge/QmpClient.h"
+#include "display/FrameBuffer.h"
 #include "process/EmulatorRunner.h"
 
 #include <QCoreApplication>
@@ -47,6 +48,7 @@ private slots:
     void controlCommandsAreAccepted();
     void coreAdvertisesVirtio9p();
     void sharedFolderDeviceIsInstantiated();
+    void frameTransportStreamsFrames();
     void screendumpProducesReadableFrame();
     void virglDeviceRequiresGlDisplayBackend();
 
@@ -263,6 +265,58 @@ void TestCoreIntegration::sharedFolderDeviceIsInstantiated()
 
 QTEST_MAIN(TestCoreIntegration)
 #include "test_core_integration.moc"
+
+
+void TestCoreIntegration::frameTransportStreamsFrames()
+{
+    // The primary display path: the core publishes the guest scanout into a
+    // shared file that the front-end maps, with no QMP round trip per frame.
+    EmulatorConfig config;
+    config.headless = true;
+    config.enableSound = false;
+    config.enableNetwork = false;
+    config.enableTablet = false;
+    config.enableGpu = true;
+    config.enableGl = false;   // software scanout; virgl needs a render node
+    config.emulatorPath = m_corePath;
+
+    EmulatorRunner runner;
+    runner.setConfig(config);
+    if (!runner.supportsFrameTransport())
+        QSKIP("this core was built without the -bouya-fb frame transport");
+
+    const QString path = runner.frameBufferPath();
+    QVERIFY(!path.isEmpty());
+
+    QVERIFY(runner.start());
+    QTRY_VERIFY_WITH_TIMEOUT(runner.isRunning(), 10000);
+
+    FrameBuffer buffer;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        [&] {
+            QString error;
+            return buffer.attach(path, &error);
+        }(),
+        15000);
+
+    // poll() is stateful (it only reports a frame once), so latch the result
+    // instead of letting the QTRY macro re-evaluate the call.
+    QImage frame;
+    bool gotFrame = false;
+    QTRY_VERIFY_WITH_TIMEOUT((gotFrame = gotFrame || buffer.poll(&frame)), 20000);
+    QVERIFY2(!frame.isNull(), "the transport produced an empty frame");
+    QVERIFY(frame.width() > 0);
+    QVERIFY(frame.height() > 0);
+    QCOMPARE(frame.width() * 4, frame.bytesPerLine());
+
+    // Frames keep coming: the guest console repaints while it boots.
+    const quint64 first = buffer.frameCount();
+    QTRY_VERIFY_WITH_TIMEOUT(buffer.frameCount() > first, 15000);
+
+    buffer.detach();
+    runner.stop(5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.isRunning(), 10000);
+}
 
 void TestCoreIntegration::screendumpProducesReadableFrame()
 {

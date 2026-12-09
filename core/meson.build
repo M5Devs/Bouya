@@ -3831,6 +3831,15 @@ endif
 
 common_ss.add(files('cpu-common.c'))
 user_ss.add(files('cpu-target.c'))
+# Bouya's embedding API: the same emulator as an in-process library.  The
+# implementation maps the frame transport file and pumps a FIFO, so it is
+# POSIX-only; Windows keeps the executable + QMP path.
+if host_os != 'windows'
+  if host_os != 'windows'
+    system_ss.add(files('bouya_core.c'))
+  endif
+endif
+
 system_ss.add(files('cpu-target.c'))
 
 # Work around a gcc bug/misfeature wherein constant propagation looks
@@ -4451,6 +4460,30 @@ foreach target : target_dirs
       'dependencies': [target_stubs]
     }]
   endif
+  # The embeddable form of the same emulator: the identical objects, linked as
+  # a shared library instead of an executable.
+  if get_option('bouya_shared') and target == 'x86_64-softmmu' and host_os != 'windows'
+    bouya_core_lib = shared_library('bouya_core',
+                 [],
+                 c_args: c_args,
+                 dependencies: arch_deps + [target_stubs],
+                 objects: lib.extract_all_objects(recursive: true),
+                 link_depends: [block_syms, qemu_syms],
+                 link_args: link_args,
+                 version: meson.project_version(),
+                 install: true)
+  endif
+
+  if target == 'x86_64-softmmu' and host_os != 'windows'
+    bouya_api_test = executable('bouya-core-api-test',
+                 files('tests/bouya-core-api-test.c'),
+                 c_args: c_args,
+                 dependencies: arch_deps + [target_stubs],
+                 objects: lib.extract_all_objects(recursive: true),
+                 link_args: link_args)
+    test('bouya-core-api', bouya_api_test, timeout: 120)
+  endif
+
   foreach exe: execs
     exe_name = exe['name']
     if host_os == 'darwin'

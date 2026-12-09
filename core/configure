@@ -714,6 +714,10 @@ for opt do
   ;;
   --enable-download) download="enabled"; git_submodules_action=update;
   ;;
+  --enable-bouya-shared) meson_option_add -Dbouya_shared=true -Db_staticpic=true
+  ;;
+  --disable-bouya-shared) meson_option_add -Dbouya_shared=false
+  ;;
   --enable-plugins) plugins="yes"
   ;;
   --disable-plugins) plugins="no"

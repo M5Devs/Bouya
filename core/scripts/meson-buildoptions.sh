@@ -31,6 +31,8 @@ meson_options_help() {
   printf "%s\n" '  --enable-block-drv-whitelist-in-tools'
   printf "%s\n" '                           use block whitelist also in tools instead of only'
   printf "%s\n" '                           QEMU'
+  printf "%s\n" '  --enable-bouya-shared    Also build libbouya_core, the embeddable emulator'
+  printf "%s\n" '                           library'
   printf "%s\n" '  --enable-cfi             Control-Flow Integrity (CFI)'
   printf "%s\n" '  --enable-cfi-debug       Verbose errors in case of CFI violation'
   printf "%s\n" '  --enable-debug-graph-lock'
@@ -266,6 +268,8 @@ _meson_option_parse() {
     --disable-block-drv-whitelist-in-tools) printf "%s" -Dblock_drv_whitelist_in_tools=false ;;
     --enable-bochs) printf "%s" -Dbochs=enabled ;;
     --disable-bochs) printf "%s" -Dbochs=disabled ;;
+    --enable-bouya-shared) printf "%s" -Dbouya_shared=true ;;
+    --disable-bouya-shared) printf "%s" -Dbouya_shared=false ;;
     --enable-bpf) printf "%s" -Dbpf=enabled ;;
     --disable-bpf) printf "%s" -Dbpf=disabled ;;
     --enable-brlapi) printf "%s" -Dbrlapi=enabled ;;

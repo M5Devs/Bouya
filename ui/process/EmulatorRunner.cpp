@@ -282,6 +282,35 @@ bool EmulatorRunner::supportsUserNetdev() const
     return m_hasUserNetdev;
 }
 
+QString EmulatorRunner::frameBufferPath() const
+{
+    const QString dir =
+        QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    return QDir(dir).filePath(QStringLiteral("bouya-fb-%1.bin")
+                                  .arg(QCoreApplication::applicationPid()));
+}
+
+bool EmulatorRunner::supportsFrameTransport() const
+{
+    if (m_frameTransportProbed)
+        return m_hasFrameTransport;
+
+    m_frameTransportProbed = true;
+    m_hasFrameTransport = false;
+
+    const QString program = resolveEmulatorPath(m_config.emulatorPath);
+    if (program.isEmpty())
+        return false;
+
+    // "-help" lists every option the binary understands and exits.
+    QString output;
+    if (!runProbe(program, { QStringLiteral("-help") }, &output))
+        return false;
+
+    m_hasFrameTransport = output.contains(QStringLiteral("-bouya-fb"));
+    return m_hasFrameTransport;
+}
+
 bool EmulatorRunner::supportsDevice(const QString &model) const
 {
     if (!m_devicesProbed) {
@@ -359,7 +388,6 @@ QStringList EmulatorRunner::buildArguments() const
     if (!m_config.diskImage.isEmpty())
         args << QStringLiteral("-drive")
              << QStringLiteral("file=%1,if=virtio,format=raw").arg(m_config.diskImage);
-
     // Sound needs an explicit backend; the "none" driver keeps the guest
     // device functional without touching host audio hardware.
     if (m_config.enableSound)
@@ -409,6 +437,13 @@ QStringList EmulatorRunner::buildArguments() const
              << QStringLiteral("-device")
              << QStringLiteral("virtio-9p-pci,fsdev=bouya_fs,mount_tag=%1")
                     .arg(m_config.sharedFolderTag);
+    }
+
+    // Frame transport: the core streams the guest scanout into a shared file
+    // that the front-end maps, instead of answering QMP screendump requests.
+    if (supportsFrameTransport()) {
+        QFile::remove(frameBufferPath());
+        args << QStringLiteral("-bouya-fb") << frameBufferPath();
     }
 
     // Control channel.

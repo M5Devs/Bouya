@@ -68,6 +68,7 @@
 #include "net/slirp.h"
 #include "monitor/monitor.h"
 #include "ui/console.h"
+#include "ui/bouya-fb.h"
 #include "ui/input.h"
 #include "system/system.h"
 #include "system/numa.h"
@@ -187,6 +188,8 @@ static bool nographic = false;
 static int mem_prealloc; /* force preallocation of physical target memory */
 static const char *vga_model = NULL;
 static DisplayOptions dpy;
+/* Bouya: shared-memory frame transport requested with -bouya-fb. */
+static const char *bouya_fb_path;
 static int num_serial_hds;
 static Chardev **serial_hds;
 static const char *log_mask;
@@ -2716,6 +2719,10 @@ static void qemu_init_displays(void)
     ds = init_displaystate();
     qemu_display_init(ds, &dpy);
 
+    if (bouya_fb_path) {
+        bouya_fb_init(bouya_fb_path);
+    }
+
     /* must be after terminal init, SDL library changes signal handlers */
     os_setup_signal_handling();
 
@@ -3027,6 +3034,9 @@ void qemu_init(int argc, char **argv)
                 break;
             case QEMU_OPTION_display:
                 parse_display(optarg);
+                break;
+            case QEMU_OPTION_bouya_fb:
+                bouya_fb_path = optarg;
                 break;
             case QEMU_OPTION_nographic:
                 qdict_put_str(machine_opts_dict, "graphics", "off");

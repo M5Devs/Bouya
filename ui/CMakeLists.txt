@@ -76,6 +76,7 @@ set(BOUYA_SOURCES
     ui/KeymapperDialog.cpp
     ui/DropHelper.cpp
     ui/GlViewport.cpp
+    display/FrameBuffer.cpp
     ui/ViewportWidget.cpp
     main.cpp
 )
@@ -96,6 +97,7 @@ set(BOUYA_HEADERS
     ui/KeymapperDialog.h
     ui/DropHelper.h
     ui/GlViewport.h
+    display/FrameBuffer.h
     ui/ViewportWidget.h
 )
 
@@ -111,6 +113,10 @@ add_executable(bouya
     resources/resources.qrc
 )
 
+# The frame transport header is shared with the core so both sides agree on
+# the shared-file layout.
+target_include_directories(bouya PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/include/ui)
 target_include_directories(bouya PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )

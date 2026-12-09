@@ -64,6 +64,9 @@ if have_hmp
 endif
 system_ss.add(ui)
 system_ss.add(when: pixman, if_true: files('console-vc.c'), if_false: files('console-vc-stubs.c'))
+# Bouya: stream the primary console scanout into a shared file for the
+# front-end, for both software and virgl scanouts.
+system_ss.add(when: pixman, if_true: files('bouya-fb.c'))
 if dbus_display
   system_ss.add(files('dbus-module.c'))
 endif

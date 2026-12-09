@@ -2292,6 +2292,19 @@ DEF("display", HAS_ARG, QEMU_OPTION_display,
             "\"-display none\"\n"
 #endif
     , QEMU_ARCH_ALL)
+DEF("bouya-fb", HAS_ARG, QEMU_OPTION_bouya_fb,
+    "-bouya-fb <path> stream the primary console into a shared file\n"
+    "                that the Bouya front-end maps to display guest frames\n",
+    QEMU_ARCH_ALL)
+SRST
+``-bouya-fb path``
+    Publish the primary console scanout into the shared file *path*.  The
+    Bouya front-end maps that file and presents the frames it contains, which
+    works for software ``virtio-gpu-pci`` scanouts as well as accelerated
+    ``virtio-gpu-gl-pci`` ones (the latter need a GL display backend such as
+    ``-display egl-headless`` to read the scanout back).  The file layout is
+    described in ``include/ui/bouya-fb.h``.
+ERST
 SRST
 ``-display type``
     Select type of display to use. This may also influence the default

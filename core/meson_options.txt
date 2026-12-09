@@ -509,3 +509,6 @@ option('tcg_tests_cross_cc_xtensaeb', type: 'string',
        description: 'cc for xtensaeb tcg tests')
 option('tcg_tests_cross_cflags_xtensaeb', type: 'string',
        description: 'cflags for xtensaeb tcg tests')
+
+option('bouya_shared', type: 'boolean', value: false,
+       description: 'Also build libbouya_core, the embeddable emulator library')

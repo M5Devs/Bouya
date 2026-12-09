@@ -18,8 +18,13 @@
  */
 
 #include "core_bridge/QmpClient.h"
+#include "display/FrameBuffer.h"
 #include "ui/GlViewport.h"
 #include "ui/ViewportWidget.h"
+
+#include <QFile>
+#include <QTemporaryDir>
+#include <QtEndian>
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -51,6 +56,9 @@ private slots:
     void viewportSurvivesWithoutGl();
 
     void glViewportConstructsAndDestroys();
+
+    void frameBufferRejectsForeignFiles();
+    void frameBufferStreamsPublishedFrames();
 
 private:
     void serveHandshake();
@@ -273,6 +281,133 @@ void TestDisplay::glViewportConstructsAndDestroys()
         presenter.clearFrame();
     }
     QVERIFY(true);
+}
+
+
+namespace {
+
+/* Mirror of the core's shared-file layout, written from the reader's side. */
+struct TestFBHeader {
+    quint32 magic, version, headerSize, slotCount;
+    quint32 width, height, stride, format;
+    quint32 flags, writeIndex;
+    quint64 frameCount, writeSeq, timestampNs, slotsOffset, reserved;
+};
+
+struct TestFBSlot {
+    quint64 seq, offset, size;
+};
+
+void writeHeader(QFile &file, const TestFBHeader &header, const QList<TestFBSlot> &slotTable)
+{
+    file.seek(0);
+    file.write(reinterpret_cast<const char *>(&header), sizeof(header));
+    file.seek(header.slotsOffset);
+    for (const TestFBSlot &slot : slotTable)
+        file.write(reinterpret_cast<const char *>(&slot), sizeof(slot));
+}
+
+} // namespace
+
+void TestDisplay::frameBufferRejectsForeignFiles()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString empty = dir.filePath(QStringLiteral("empty.bin"));
+    {
+        QFile file(empty);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("not a frame buffer", 18);
+    }
+
+    FrameBuffer buffer;
+    QString error;
+    QVERIFY(!buffer.attach(empty, &error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(!buffer.isAttached());
+
+    QVERIFY(!buffer.attach(dir.filePath(QStringLiteral("missing.bin")), &error));
+    QVERIFY(!buffer.poll(nullptr));
+}
+
+void TestDisplay::frameBufferStreamsPublishedFrames()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("frames.bin"));
+
+    const quint32 width = 64;
+    const quint32 height = 48;
+    const quint32 stride = width * 4;
+    const quint64 slotsOffset = 128;
+    const quint64 dataOffset = 4096;
+    const quint64 frameSize = stride * height;
+
+    QList<TestFBSlot> slotTable;
+    for (int i = 0; i < 3; ++i)
+        slotTable.append({ 0, dataOffset + i * frameSize, frameSize });
+
+    TestFBHeader header{};
+    header.magic = 0x31424642u;
+    header.version = 1;
+    header.headerSize = 128;
+    header.slotCount = 3;
+    header.width = width;
+    header.height = height;
+    header.stride = stride;
+    header.format = 1;
+    header.flags = 1;
+    header.slotsOffset = slotsOffset;
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadWrite));
+    QVERIFY(file.resize(dataOffset + 3 * frameSize));
+    writeHeader(file, header, slotTable);
+    file.flush();
+
+    FrameBuffer buffer;
+    QString error;
+    QVERIFY2(buffer.attach(path, &error), qPrintable(error));
+    QVERIFY(buffer.isAttached());
+
+    QImage frame;
+    QVERIFY2(!buffer.poll(&frame), "an empty buffer must not yield a frame");
+
+    // Publish a solid red frame into slot 0 the way the core does.
+    auto publish = [&](int index, QRgb colour, quint64 seq) {
+        QImage image(width, height, QImage::Format_RGB32);
+        image.fill(colour);
+        file.seek(slotTable.at(index).offset);
+        for (quint32 y = 0; y < height; ++y)
+            file.write(reinterpret_cast<const char *>(image.constScanLine(y)), stride);
+        slotTable[index].seq = seq;
+        writeHeader(file, header, slotTable);
+        header.writeIndex = index;
+        header.frameCount = seq;
+        header.writeSeq = seq;
+        writeHeader(file, header, slotTable);
+        file.flush();
+    };
+
+    publish(0, qRgb(255, 0, 0), 1);
+    QVERIFY(buffer.poll(&frame));
+    QCOMPARE(frame.width(), int(width));
+    QCOMPARE(frame.height(), int(height));
+    QCOMPARE(frame.pixel(10, 10), qRgb(255, 0, 0));
+    QCOMPARE(buffer.frameCount(), quint64(1));
+    QVERIFY(buffer.isValid());
+
+    // No new publish: nothing to present.
+    QVERIFY(!buffer.poll(&frame));
+
+    publish(1, qRgb(0, 255, 0), 2);
+    QVERIFY(buffer.poll(&frame));
+    QCOMPARE(frame.pixel(20, 20), qRgb(0, 255, 0));
+    QCOMPARE(buffer.frameCount(), quint64(2));
+
+    buffer.detach();
+    QVERIFY(!buffer.isAttached());
 }
 
 QTEST_MAIN(TestDisplay)

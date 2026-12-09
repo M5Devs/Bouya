@@ -28,6 +28,7 @@
 #include "ui/ViewportWidget.h"
 
 #include "core_bridge/QmpClient.h"
+#include "display/FrameBuffer.h"
 #include "keymapper/KeymapperEngine.h"
 #include "keymapper/KeymapperOverlay.h"
 #include "process/EmulatorRunner.h"
@@ -305,7 +306,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     m_displayTimer = new QTimer(this);
     m_displayTimer->setInterval(kFrameIntervalMs);
-    connect(m_displayTimer, &QTimer::timeout, this, &MainWindow::requestFrame);
+    connect(m_displayTimer, &QTimer::timeout, this, &MainWindow::onDisplayTick);
 
     setupTheme();
     setupConnections();
@@ -1068,7 +1069,26 @@ void MainWindow::startDisplayCapture()
     if (!m_viewport)
         return;
 
-    if (m_framePath.isEmpty()) {
+    m_frameFailures = 0;
+    m_framePending = false;
+    m_frameRequestId = -1;
+
+    // Preferred path: the core publishes frames into a shared file (-bouya-fb),
+    // which works for software and virgl scanouts alike and needs no QMP round
+    // trip per frame.
+    m_useFrameBuffer = false;
+    if (m_runner && m_runner->supportsFrameTransport()) {
+        QString error;
+        if (m_frameBuffer.attach(m_runner->frameBufferPath(), &error)) {
+            m_useFrameBuffer = true;
+            appendLog(tr("Display: shared-memory frame transport attached."));
+        } else {
+            appendLog(tr("Display: frame transport unavailable (%1).")
+                          .arg(error));
+        }
+    }
+
+    if (!m_useFrameBuffer && m_framePath.isEmpty()) {
         const QString dir =
             QStandardPaths::writableLocation(QStandardPaths::TempLocation);
         m_framePath = QDir(dir).filePath(
@@ -1076,11 +1096,27 @@ void MainWindow::startDisplayCapture()
                 .arg(QCoreApplication::applicationPid()));
     }
 
-    m_frameFailures = 0;
-    m_framePending = false;
-    m_frameRequestId = -1;
     if (!m_displayTimer->isActive())
         m_displayTimer->start();
+}
+
+void MainWindow::onDisplayTick()
+{
+    if (m_useFrameBuffer) {
+        QImage frame;
+        if (!m_frameBuffer.poll(&frame))
+            return;
+        if (++m_framesCaptured == 1) {
+            appendLog(tr("Display: streaming the guest framebuffer."));
+            if (m_frameBuffer.isAccelerated())
+                appendLog(tr("Display: GPU-accelerated (virgl) scanout."));
+        }
+        if (m_viewport)
+            m_viewport->setFrameImage(frame);
+        return;
+    }
+
+    requestFrame();
 }
 
 void MainWindow::stopDisplayCapture()
@@ -1089,6 +1125,8 @@ void MainWindow::stopDisplayCapture()
         m_displayTimer->stop();
     m_framePending = false;
     m_frameRequestId = -1;
+    m_useFrameBuffer = false;
+    m_frameBuffer.detach();
     if (!m_framePath.isEmpty())
         QFile::remove(m_framePath);
 }

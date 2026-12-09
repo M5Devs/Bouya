@@ -118,6 +118,19 @@ public:
     QString qmpEndpoint() const { return m_qmpEndpoint; }
 
     /**
+     * Path of the shared file the core publishes guest frames into
+     * (``-bouya-fb``).  Stable for the lifetime of the runner.
+     */
+    QString frameBufferPath() const;
+
+    /**
+     * True when the core supports the ``-bouya-fb`` frame transport, probed
+     * once from ``-help`` and cached per core binary.  When it is missing the
+     * front-end falls back to polling QMP ``screendump``.
+     */
+    bool supportsFrameTransport() const;
+
+    /**
      * QEMU "-qmp" argument value for the current endpoint.  Windows uses a
      * named pipe, other platforms a UNIX domain socket.
      */
@@ -205,6 +218,9 @@ private:
 
     mutable bool m_devicesProbed = false;
     mutable QStringList m_availableDevices;
+
+    mutable bool m_frameTransportProbed = false;
+    mutable bool m_hasFrameTransport = false;
 
     /**
      * Set when a virgl launch failed because the host has no usable GL

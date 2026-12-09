@@ -34,13 +34,15 @@ trap cleanup EXIT INT TERM
 # -serial none keeps the guest quiet; TCG is used because hosted runners have
 # no /dev/kvm.  The user-mode netdev is added so a build without libslirp fails
 # here rather than in the field, where ADB forwarding silently degrades.  The
-# GPU device is required because the front-end mirrors its scanout.
+# GPU device is required because the front-end mirrors its scanout, and
+# -bouya-fb is the transport it reads.
 "$core" \
     -M q35 -accel tcg -smp 1 -m 128 \
     -display none -no-reboot -serial none \
     -device virtio-gpu-pci \
     -netdev user,id=n0,hostfwd=tcp::5555-:5555 \
     -device virtio-net-pci,netdev=n0 \
+    -bouya-fb "$work/frames.bin" \
     -qmp "unix:$sock,server=on,wait=off" \
     >"$log" 2>&1 &
 pid=$!
@@ -55,11 +57,12 @@ fi
 
 # The socket appears once the machine is built; the handshake then has to
 # succeed.  Poll rather than sleep a fixed amount so a slow runner still passes.
-python3 - "$sock" "$work/frame.ppm" <<'PY'
-import json, os, socket, sys, time
+python3 - "$sock" "$work/frame.ppm" "$work/frames.bin" <<'PY'
+import json, os, socket, struct, sys, time
 
 sock_path = sys.argv[1]
 frame_path = sys.argv[2]
+frames_path = sys.argv[3]
 deadline = time.time() + 30
 
 while time.time() < deadline:
@@ -121,7 +124,37 @@ with open(frame_path, "rb") as handle:
 if magic != b"P6":
     raise SystemExit("smoke-core: screendump is not a binary PPM: %r" % magic)
 
+# The front-end reads frames from the shared file rather than asking for
+# screendumps, so the transport has to publish real pixels.
+header = struct.Struct("<IIIIIIIIIIQQQQQ")
+deadline = time.time() + 20
+while time.time() < deadline:
+    if os.path.exists(frames_path) and os.path.getsize(frames_path) >= 80:
+        with open(frames_path, "rb") as handle:
+            raw = handle.read(128)
+        (magic, version, header_size, slot_count, width, height, stride,
+         fmt, flags, write_index, frame_count, write_seq, ts, slots_offset,
+         _reserved) = header.unpack(raw[:80])
+        if magic == 0x31424642 and frame_count > 0 and width > 0:
+            break
+    time.sleep(0.25)
+else:
+    raise SystemExit("smoke-core: -bouya-fb published no frames")
+
+with open(frames_path, "rb") as handle:
+    data = handle.read()
+slots = struct.unpack("<" + "QQQ" * slot_count,
+                      data[slots_offset:slots_offset + 24 * slot_count])
+offset, size = slots[3 * write_index + 1], slots[3 * write_index + 2]
+pixels = data[offset:offset + size]
+if len(pixels) < stride * height:
+    raise SystemExit("smoke-core: -bouya-fb slot is truncated")
+if not any(pixels[i] for i in range(0, min(len(pixels), 1 << 20), 997)):
+    raise SystemExit("smoke-core: -bouya-fb published an all-black frame")
+
 print("smoke-core: ok, status =", reply["return"].get("status"))
 print("smoke-core: user netdev hostfwd 5555 is active")
 print("smoke-core: screendump wrote a valid PPM frame")
+print("smoke-core: -bouya-fb streamed %dx%d after %d frames"
+      % (width, height, frame_count))
 PY

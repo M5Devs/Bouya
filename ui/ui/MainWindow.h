@@ -26,6 +26,7 @@
 
 #include "keymapper/Keymap.h"
 #include "process/EmulatorRunner.h"
+#include "display/FrameBuffer.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -106,6 +107,8 @@ private:
     /** Start/stop mirroring the guest framebuffer into the viewport. */
     void startDisplayCapture();
     void stopDisplayCapture();
+    /** Poll the frame transport (or the screendump fallback) once. */
+    void onDisplayTick();
     /** Ask the core for one frame; ignored while a request is outstanding. */
     void requestFrame();
     /** Count a failed capture and stop polling once it is clearly unsupported. */
@@ -141,6 +144,8 @@ private:
     QTcpSocket *m_adbProbe = nullptr;
 
     QTimer *m_displayTimer = nullptr;
+    FrameBuffer m_frameBuffer;
+    bool m_useFrameBuffer = false;
     QString m_framePath;
     int m_frameRequestId = -1;
     bool m_framePending = false;

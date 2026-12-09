@@ -51,11 +51,13 @@ target_include_directories(test_qmp_client PRIVATE
 
 add_executable(test_core_integration
     test_core_integration.cpp
+    ${CMAKE_SOURCE_DIR}/display/FrameBuffer.cpp
     ${BOUYA_TEST_SUPPORT}
 )
 
 target_include_directories(test_core_integration PRIVATE
     ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/../core/include/ui
 )
 
 # ToolRunner plus the V-Flash / ROM manager dialogs.  The dialog tests need
@@ -105,6 +107,7 @@ target_include_directories(test_task_e PRIVATE
 add_executable(test_display
     test_display.cpp
     ${CMAKE_SOURCE_DIR}/core_bridge/QmpClient.cpp
+    ${CMAKE_SOURCE_DIR}/display/FrameBuffer.cpp
     ${CMAKE_SOURCE_DIR}/ui/GlViewport.cpp
     ${CMAKE_SOURCE_DIR}/ui/ViewportWidget.cpp
     ${CMAKE_SOURCE_DIR}/keymapper/Keymap.cpp
@@ -114,6 +117,7 @@ add_executable(test_display
 
 target_include_directories(test_display PRIVATE
     ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/../core/include/ui
 )
 
 if(BOUYA_QT_VERSION EQUAL 6)
