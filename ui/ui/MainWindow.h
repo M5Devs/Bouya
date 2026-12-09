@@ -24,6 +24,8 @@
 #include <QMainWindow>
 #include <QPointer>
 
+#include "audio/AudioOutput.h"
+#include "input/SensorBridge.h"
 #include "keymapper/Keymap.h"
 #include "process/EmulatorRunner.h"
 #include "display/FrameBuffer.h"
@@ -139,6 +141,8 @@ private:
     EmulatorRunner *m_runner = nullptr;
     QmpClient *m_qmp = nullptr;
     AdbClient *m_adb = nullptr;
+    AudioOutput *m_audio = nullptr;
+    SensorBridge *m_sensors = nullptr;
 
     QTimer *m_adbTimer = nullptr;
     QTcpSocket *m_adbProbe = nullptr;

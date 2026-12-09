@@ -24,7 +24,8 @@
  * it can also be run by hand against a staged library.
  */
 
-#include "qemu/osdep.h"
+#include <glib.h>
+#include <inttypes.h>
 
 #include <stdio.h>
 

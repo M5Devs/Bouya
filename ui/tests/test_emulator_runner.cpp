@@ -25,6 +25,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <sys/stat.h>
+
 /**
  * Writes an executable stub that answers the capability probes the runner
  * uses ("-accel help", "-netdev help" and "-device help") without being a
@@ -166,6 +168,73 @@ private slots:
         const int displayIndex = args.indexOf(QStringLiteral("-display"));
         QVERIFY(displayIndex >= 0);
         QCOMPARE(args.value(displayIndex + 1), QStringLiteral("none"));
+    }
+
+    void audioAndSensorPipesAreWiredWhenTheyExist()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // A core that advertises the wav audio backend, the virgl-free GPU and
+        // the virtio-serial port the sensor bridge writes to.
+        const QString stub = dir.filePath(QStringLiteral("bouya-core-media"));
+        {
+            QFile file(stub);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+            file.write(QStringLiteral(
+                "#!/bin/sh\n"
+                "case \"$1\" in\n"
+                "  -accel) printf 'tcg';;\n"
+                "  -audiodev) printf 'wav\n';\n"
+                "            printf 'coreaudio\n';;\n"
+                "  -device) printf 'name \"virtio-gpu-pci\", bus PCI\n';\n"
+                "           printf 'name \"virtserialport\", bus virtio-serial-bus\n';;\n"
+                "esac\n"
+                "exit 0\n").toUtf8());
+        }
+        QVERIFY(QFile::setPermissions(stub, QFile::ReadOwner | QFile::WriteOwner
+                                               | QFile::ExeOwner));
+
+        EmulatorConfig config;
+        config.emulatorPath = stub;
+        config.enableSound = true;
+        config.enableAudioOutput = true;
+        config.enableSensors = true;
+
+        EmulatorRunner runner;
+        runner.setConfig(config);
+
+        // The front-end owns both FIFOs; the runner only adds the arguments
+        // once they exist, because the core opens them during startup.
+        QVERIFY(!runner.buildArguments().join(QLatin1Char(' '))
+                     .contains(QStringLiteral("wav,id=snd0")));
+
+        QVERIFY(::mkfifo(QFile::encodeName(runner.audioFifoPath()).constData(),
+                         0600) == 0);
+        QVERIFY(::mkfifo(QFile::encodeName(runner.sensorPipePath()).constData(),
+                         0600) == 0);
+        QVERIFY(::mkfifo(QFile::encodeName(runner.sensorPipePath()
+                                           + QStringLiteral(".in"))
+                             .constData(),
+                         0600) == 0);
+
+        const QStringList args = runner.buildArguments();
+
+        const int audioIndex = args.indexOf(QStringLiteral("-audiodev"));
+        QVERIFY(audioIndex >= 0);
+        QCOMPARE(args.value(audioIndex + 1),
+                 QStringLiteral("wav,id=snd0,path=%1")
+                     .arg(runner.audioFifoPath()));
+
+        QVERIFY(args.contains(QStringLiteral("virtio-sound-pci,audiodev=snd0")));
+        QVERIFY(args.contains(QStringLiteral("virtio-serial-pci")));
+        QVERIFY(args.contains(QStringLiteral("virtserialport,chardev="
+                                             "bouya-sensors,"
+                                             "name=bouya.sensors")));
+
+        QFile::remove(runner.audioFifoPath());
+        QFile::remove(runner.sensorPipePath());
+        QFile::remove(runner.sensorPipePath() + QStringLiteral(".in"));
     }
 
     void glGpuIsSkippedWhenDisabled()

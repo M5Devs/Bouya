@@ -290,6 +290,45 @@ QString EmulatorRunner::frameBufferPath() const
                                   .arg(QCoreApplication::applicationPid()));
 }
 
+QString EmulatorRunner::audioFifoPath() const
+{
+    const QString dir =
+        QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    return QDir(dir).filePath(QStringLiteral("bouya-audio-%1.fifo")
+                                  .arg(QCoreApplication::applicationPid()));
+}
+
+QString EmulatorRunner::sensorPipePath() const
+{
+    const QString dir =
+        QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    return QDir(dir).filePath(QStringLiteral("bouya-sensors-%1")
+                                  .arg(QCoreApplication::applicationPid()));
+}
+
+bool EmulatorRunner::supportsWavAudio() const
+{
+    if (m_wavAudioProbed)
+        return m_hasWavAudio;
+
+    m_wavAudioProbed = true;
+    m_hasWavAudio = false;
+
+    const QString program = resolveEmulatorPath(m_config.emulatorPath);
+    if (program.isEmpty())
+        return false;
+
+    // "-audiodev help" lists the compiled-in audio backends.
+    QString output;
+    if (!runProbe(program,
+                  { QStringLiteral("-audiodev"), QStringLiteral("help") },
+                  &output))
+        return false;
+
+    m_hasWavAudio = output.contains(QStringLiteral("wav"));
+    return m_hasWavAudio;
+}
+
 bool EmulatorRunner::supportsFrameTransport() const
 {
     if (m_frameTransportProbed)
@@ -388,10 +427,20 @@ QStringList EmulatorRunner::buildArguments() const
     if (!m_config.diskImage.isEmpty())
         args << QStringLiteral("-drive")
              << QStringLiteral("file=%1,if=virtio,format=raw").arg(m_config.diskImage);
-    // Sound needs an explicit backend; the "none" driver keeps the guest
-    // device functional without touching host audio hardware.
-    if (m_config.enableSound)
-        args << QStringLiteral("-audiodev") << QStringLiteral("none,id=snd0");
+
+    // Sound needs an explicit backend.  The wav backend writes PCM into a FIFO
+    // the front-end plays through QAudioSink; when it is unavailable the
+    // "none" driver keeps the guest device functional without host audio.
+    if (m_config.enableSound) {
+        // The wav backend needs its FIFO to exist already; the front-end
+        // creates it through AudioOutput before the core is launched.
+        if (m_config.enableAudioOutput && supportsWavAudio()
+            && QFileInfo::exists(audioFifoPath()))
+            args << QStringLiteral("-audiodev")
+                 << QStringLiteral("wav,id=snd0,path=%1").arg(audioFifoPath());
+        else
+            args << QStringLiteral("-audiodev") << QStringLiteral("none,id=snd0");
+    }
 
     // VirtIO devices.
     if (m_config.enableGpu)
@@ -425,6 +474,22 @@ QStringList EmulatorRunner::buildArguments() const
             args << QStringLiteral("-netdev")
                  << QStringLiteral("socket,id=n0,listen=:0");
         }
+    }
+
+    // Host sensors reach the guest through a virtio-serial port backed by a
+    // pipe chardev; the front-end writes one JSON object per line.
+    // The pipe chardev needs both FIFOs to exist, which SensorBridge creates.
+    if (m_config.enableSensors
+        && QFileInfo::exists(sensorPipePath())
+        && QFileInfo::exists(sensorPipePath() + QStringLiteral(".in"))
+        && supportsDevice(QStringLiteral("virtserialport"))) {
+        args << QStringLiteral("-device") << QStringLiteral("virtio-serial-pci");
+        args << QStringLiteral("-chardev")
+             << QStringLiteral("pipe,id=bouya-sensors,path=%1")
+                    .arg(sensorPipePath());
+        args << QStringLiteral("-device")
+             << QStringLiteral("virtserialport,chardev=bouya-sensors,"
+                               "name=bouya.sensors");
     }
 
     // Host-to-guest shared folder.  Exported read/write over 9p so files

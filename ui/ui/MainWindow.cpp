@@ -289,6 +289,8 @@ MainWindow::MainWindow(QWidget *parent)
     m_runner = new EmulatorRunner(this);
     m_qmp = new QmpClient(this);
     m_adb = new AdbClient(this);
+    m_audio = new AudioOutput(this);
+    m_sensors = new SensorBridge(this);
 
     // The viewport is a promoted custom widget hosting the keymapper overlay.
     m_viewport = qobject_cast<ViewportWidget *>(ui->screenFrame);
@@ -485,8 +487,28 @@ void MainWindow::onPowerClicked()
     }
 
     m_qmp->disconnectFromServer();
+
+    // The core opens the audio FIFO and the sensor pipe as it starts, so both
+    // must exist beforehand.
+    if (m_config.enableSound && m_config.enableAudioOutput
+        && m_runner->supportsWavAudio()) {
+        if (m_audio->start(m_runner->audioFifoPath()))
+            appendLog(m_audio->hasDevice()
+                          ? tr("Audio: playing guest sound on the host device.")
+                          : tr("Audio: no host output device, sound is muted."));
+        else
+            appendLog(tr("Audio: could not create the playback FIFO."));
+    }
+    if (m_config.enableSensors
+        && m_runner->supportsDevice(QStringLiteral("virtserialport"))) {
+        if (!m_sensors->start(m_runner->sensorPipePath()))
+            appendLog(tr("Sensors: could not create the sensor pipe."));
+    }
+
     if (!m_runner->start()) {
         appendLog(tr("Failed to launch the emulator."));
+        m_audio->stop();
+        m_sensors->stop();
         return;
     }
 
@@ -996,6 +1018,10 @@ void MainWindow::onRunnerStateChanged(EmulatorRunner::State state)
         break;
     case EmulatorRunner::State::Stopped:
         setStatusMessage(tr("Idle"));
+        if (m_audio)
+            m_audio->stop();
+        if (m_sensors)
+            m_sensors->stop();
         stopDisplayCapture();
         if (m_viewport) {
             m_viewport->clearFrame();

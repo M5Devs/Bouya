@@ -45,6 +45,9 @@ BOUYA_CORE=/path/to/bouya-core ./build/bouya
 | `main.cpp` | Application entry point and global setup |
 | `core_bridge/QmpClient.{h,cpp}` | Asynchronous QMP client (handshake, commands, events) |
 | `process/EmulatorRunner.{h,cpp}` | `QProcess` wrapper that launches and supervises the core |
+| `display/FrameBuffer.{h,cpp}` | Memory-maps the core's shared frame file |
+| `audio/AudioOutput.{h,cpp}` | Drains the guest PCM FIFO into `QAudioSink` |
+| `input/SensorBridge.{h,cpp}` | Writes sensor samples into the pipe chardev |
 | `tools/ToolRunner.{h,cpp}` | Asynchronous runner for the provisioning tools in `../tools` |
 | `ui/MainWindow.{h,cpp,ui}` | Main window: viewport, sidebar, ADB status, frame polling |
 | `ui/ViewportWidget.{h,cpp}` | Emulator screen: frame pacing, drag & drop, keymapper overlay |
@@ -143,14 +146,34 @@ Six suites run:
 - `display` — `screendump` encoding, frame pacing (`presentedFrameCount` /
   `droppedFrameCount`), `clearFrame`, and the GL presenter's lifetime.
 
+## Audio and sensors
+
+Two host facilities are wired through FIFOs, so both must exist before the core
+starts.
+
+- **Audio** — `AudioOutput` creates `/tmp/bouya-audio-<pid>.fifo`, and the core
+  writes PCM into it with `-audiodev wav,id=snd0,path=<fifo>`. A reader thread
+  skips the 44-byte RIFF header the wav backend writes once per stream and
+  feeds `QAudioSink`. Without Qt Multimedia, or without a sound card, samples
+  are counted and dropped instead of failing the launch.
+- **Sensors** — `SensorBridge` creates `/tmp/bouya-sensors-<pid>` and
+  `<path>.in`, and the core exposes them as
+  `-device virtserialport,chardev=bouya-sensors,name=bouya.sensors` on a
+  `virtio-serial-pci` controller. The bridge writes one JSON object per line to
+  the host-to-guest side of the pipe.
+
+Both are disabled automatically when the core lacks the `wav` audiodev or the
+`virtserialport` device, so an older core still runs.
+
 ## Notes
 
 - The core is built with libslirp, so `-netdev user,hostfwd=tcp::5555-:5555`
   provides ADB port forwarding without root or a TAP device. `EmulatorRunner`
   still probes `-netdev help` and falls back to a socket netdev if a core
   without slirp is used.
-- Sound requires an explicit `-audiodev` backend; the UI uses the `none`
-  driver so the guest device works without touching host audio.
+- Sound requires an explicit `-audiodev` backend. The UI prefers `wav` into a
+  FIFO (see above) and falls back to `none`, which keeps the guest device
+  working without touching host audio.
 
 ## License
 

@@ -156,8 +156,34 @@ else()
         Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test Qt5::OpenGL)
 endif()
 
+# Guest audio and the sensor pipe: both are FIFO-based, so the suite feeds the
+# FIFO itself and checks the front-end side end to end.
+add_executable(test_media
+    test_media.cpp
+    ${CMAKE_SOURCE_DIR}/audio/AudioOutput.cpp
+    ${CMAKE_SOURCE_DIR}/input/SensorBridge.cpp
+)
+
+target_include_directories(test_media PRIVATE
+    ${CMAKE_SOURCE_DIR}
+)
+
+if(BOUYA_QT_VERSION EQUAL 6)
+    target_link_libraries(test_media PRIVATE
+        Qt6::Core Qt6::Network Qt6::Test)
+    if(TARGET Qt6::Multimedia)
+        target_link_libraries(test_media PRIVATE Qt6::Multimedia)
+        target_compile_definitions(test_media PRIVATE BOUYA_HAS_MULTIMEDIA)
+    endif()
+else()
+    target_link_libraries(test_media PRIVATE
+        Qt5::Core Qt5::Network Qt5::Test)
+endif()
+
 add_test(NAME emulator_runner COMMAND test_emulator_runner)
 add_test(NAME qmp_client COMMAND test_qmp_client)
+add_test(NAME media COMMAND test_media)
+set_tests_properties(media PROPERTIES TIMEOUT 120)
 
 # Keymapper and Task E suites need a QApplication, so run them offscreen.
 add_test(NAME keymapper COMMAND test_keymapper)

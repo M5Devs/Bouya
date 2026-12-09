@@ -50,6 +50,18 @@ struct EmulatorConfig
      */
     bool enableGl = true;
     bool enableSound = true;        ///< virtio-sound-pci
+    /**
+     * Play guest audio on the host.  The core's wav backend writes PCM into a
+     * FIFO the front-end drains into QAudioSink; without it the sound device
+     * still exists but its backend is "none".
+     */
+    bool enableAudioOutput = true;
+
+    /**
+     * Expose the ``bouya.sensors`` virtio-serial port so host sensor readings
+     * reach the guest (see SensorBridge).
+     */
+    bool enableSensors = true;
     bool enableNetwork = true;      ///< virtio-net-pci
     bool enableTablet = true;       ///< virtio-tablet-pci
 
@@ -122,6 +134,22 @@ public:
      * (``-bouya-fb``).  Stable for the lifetime of the runner.
      */
     QString frameBufferPath() const;
+
+    /**
+     * FIFO the core's wav backend writes guest audio into, or an empty string
+     * when audio output is disabled or the core has no ``wav`` audiodev.
+     * The file is created by audioFifoPath()'s owner before start().
+     */
+    QString audioFifoPath() const;
+
+    /** Pipe chardev base path for the sensor port (``<base>``/``<base>.in``). */
+    QString sensorPipePath() const;
+
+    /**
+     * True when the core advertises the ``wav`` audio backend, which is what
+     * makes guest audio available to the front-end.  Probed once and cached.
+     */
+    bool supportsWavAudio() const;
 
     /**
      * True when the core supports the ``-bouya-fb`` frame transport, probed
@@ -221,6 +249,8 @@ private:
 
     mutable bool m_frameTransportProbed = false;
     mutable bool m_hasFrameTransport = false;
+    mutable bool m_wavAudioProbed = false;
+    mutable bool m_hasWavAudio = false;
 
     /**
      * Set when a virgl launch failed because the host has no usable GL

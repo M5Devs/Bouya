@@ -106,6 +106,69 @@ scanout cannot. When the guest runs with 3D acceleration the window shows a
 notice instead of the picture; disable *3D acceleration* in Settings to mirror
 the screen. Press **F11** for fullscreen and **Esc** to leave it.
 
+### Audio
+
+Guest audio is played on the host through a FIFO. The core's `wav` audiodev
+writes a 44-byte RIFF header followed by 44.1 kHz stereo PCM into a named pipe;
+`ui/audio/AudioOutput` drains it into a `QAudioSink`. The FIFO must exist before
+the core starts, so the UI creates it and only then adds the arguments:
+
+```
+-audiodev wav,id=snd0,path=/tmp/bouya-audio-<pid>.fifo
+-device virtio-sound-pci,audiodev=snd0
+```
+
+Qt Multimedia provides `QAudioSink`. It is an optional dependency: when
+`Qt6::Multimedia` is missing the front-end still builds, and the core falls back
+to `-audiodev none,id=snd0` so the guest sound device keeps working silently. On
+a machine without a sound card the samples are counted and dropped, and the log
+says `Audio: no host output device, sound is muted.`
+
+```sh
+sudo apt-get install qt6-multimedia-dev
+```
+
+### Sensors
+
+Host sensors reach the guest over a virtio-serial port backed by a pipe
+chardev. `ui/input/SensorBridge` owns the FIFOs and writes one JSON object per
+line:
+
+```
+-chardev pipe,id=bouya-sensors,path=/tmp/bouya-sensors-<pid>
+-device virtio-serial-pci
+-device virtserialport,chardev=bouya-sensors,name=bouya.sensors
+```
+
+```json
+{"sensor":"accel","x":0,"y":0,"z":9.81}
+{"sensor":"orientation","yaw":0,"pitch":0,"roll":0}
+```
+
+qemu's pipe chardev reads `<path>` and writes `<path>.in`, so host-to-guest
+samples go into `<path>`. The port is only added when the core advertises
+`virtserialport`, and the front-end tolerates the core not being connected yet:
+a sample is dropped, not buffered, until the guest opens the port.
+
+### Embedding the core
+
+`core/` also builds an embeddable shared library, `libbouya_core.so`, so the
+front-ends do not have to spawn a process:
+
+```sh
+BOUYA_ENABLE_SHARED=1 .github/scripts/configure-core.sh core core/build-shared
+ninja -C core/build-shared libbouya_core.so
+```
+
+`core/include/bouya_core.h` declares the API: create/start/stop/destroy,
+framebuffer path and delivered-frame count, input injection (axis, button, key,
+touch, sensor) and an audio callback hook. Every config struct carries
+`struct_size`, which the library checks, so an out-of-date caller is rejected
+instead of reading past the end of a struct.
+
+The Android front-end (`platforms/android/`) uses this library; see
+`platforms/android/README.md`.
+
 ### Running the core outside the build tree
 
 The core loads its firmware at runtime, resolving it as a relocated QEMU

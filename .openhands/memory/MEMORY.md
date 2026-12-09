@@ -158,8 +158,24 @@ Qt 6.8.2. `/usr/local/bin/python3` has **no pytest**; use `/usr/bin/python3`.
   so every write batch must be followed by `e2fsck -fy` (`Ext4Image.flush()`).
 - `unsquashfs -d <dir>` does not create the parent of `<dir>`.
 
+## Bouya architecture facts
+- Three front-end layers share one core: `bouya-core` (process + QMP),
+  `libbouya_core.so` (C API, `--enable-bouya-shared`), and the Android JNI app
+  in `platforms/android/` (EGL presenter, same API).
+- `-bouya-fb <file>` is the only frame path that works with virgl scanout;
+  QMP `screendump` stays as the software fallback.
+- Audio is a FIFO handoff: core `-audiodev wav,path=<fifo>` writes a 44-byte
+  RIFF header + 44.1 kHz stereo S16; `ui/audio/AudioOutput` drains it into
+  `QAudioSink` (Qt Multimedia optional, falls back to `-audiodev none`).
+- Sensors use a pipe chardev: qemu reads `<base>`, writes `<base>.in`, so
+  host->guest samples go to `<base>` (`ui/input/SensorBridge`).
+- Core API test binary: `core/build/bouya-core-api-test -L core/pc-bios`.
+- Qt AUTOMOC: after adding/removing Q_OBJECT files, delete `ui/build` —
+  incremental rebuild gives `undefined reference to vtable`.
+
 ## Topic files (read on demand)
 - `2026-11-12.md` — tools/ provisioning, ARM bridge, V-Flash, Qt dialogs.
 - `2026-12-06.md` — Task G: acceleration detection, slirp, atomic V-Flash.
-- `2026-12-09.md` — Bouya rebrand (GPLv2) + VirGL/OpenGL milestone.
+- `2026-12-09.md` — Bouya rebrand (GPLv2), VirGL/OpenGL, shared core API,
+  Android front-end, audio + sensor bridges.
 - `archive-sage-memory.md` — unrelated archived notes.
