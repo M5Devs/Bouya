@@ -204,3 +204,21 @@ Qt 6.8.2. `/usr/local/bin/python3` has **no pytest**; use `/usr/bin/python3`.
 - `ui/tests/test_input.cpp` covers all of the above (27 cases); build the UI
   **in-tree** (`cmake -S ui -B ui/build`) or `test_provisioning` cannot find
   `tools/` by walking up from the binary.
+
+## CI failures fixed (2026-12-09)
+- The UI job's integration tests died with `exit code 127` because the staged
+  core links `libvirglrenderer.so.1` and the UI job only installed `-dev`
+  packages in the *core* job. Fix: `libvirglrenderer1` in the UI job plus a
+  `smoke-core.sh` step there, and `stage-core.sh` now prints any `ldd` "not
+  found" library.
+- Qt's `QOpenGLWidget` aborts inside Qt when context creation fails (runner has
+  no GL driver), so the display suite segfaulted. `GlViewport` guards null /
+  invalid contexts and the widget test `QSKIP`s when
+  `GlViewport::isSupported()` is false — the front-end never builds the widget
+  in that case.
+- `BOUYA_HAVE_ZLIB` must be a **cache** variable for CI assertions
+  (`grep ... CMakeCache.txt`), not only a compile definition.
+- `core_integration` used to burn the whole ctest timeout when an assertion
+  failed after `runner.start()`; the tests now stop the guest through a scope
+  guard and print the core's `logLine` output when the QMP socket is missing.
+- Runner `XDG_RUNTIME_DIR=/run/user/1001`; the QMP socket lives there.
