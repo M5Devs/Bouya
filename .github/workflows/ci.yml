@@ -125,7 +125,8 @@ jobs:
             build-essential cmake ninja-build pkg-config \
             qt6-base-dev qt6-base-dev-tools qt6-qpa-plugins \
             qt6-multimedia-dev libpulse-dev \
-            libgl1-mesa-dev libegl1-mesa-dev zlib1g-dev
+            libgl1-mesa-dev libegl1-mesa-dev zlib1g-dev \
+            libvirglrenderer1
 
       - name: Download the staged core
         uses: actions/download-artifact@v4
@@ -135,6 +136,12 @@ jobs:
 
       - name: Make the core executable
         run: chmod +x core-stage/bouya-core
+
+      # The staged core is dynamically linked against the host's virglrenderer
+      # and friends.  Running it here turns a missing runtime library into a
+      # one-line error instead of four puzzling integration-test failures.
+      - name: Smoke-test the staged core
+        run: .github/scripts/smoke-core.sh core-stage/bouya-core
 
       # Multimedia is optional in ui/CMakeLists.txt; installing it here means the
       # audio path is compiled and exercised rather than skipped.

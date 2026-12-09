@@ -22,3 +22,16 @@ fi
 mkdir -p "$dest/qemu-bundle/usr/local/share"
 install -m 0755 "$core_dir/build/bouya-core" "$dest/bouya-core"
 cp -r "$core_dir/pc-bios" "$dest/qemu-bundle/usr/local/share/qemu"
+
+# The core links against host libraries (virglrenderer, epoxy, slirp, pixman)
+# that the firmware bundle does not carry.  Name the ones this machine is
+# missing so a package-less consumer learns why the binary will not start.
+if command -v ldd >/dev/null 2>&1; then
+    missing=$(ldd "$dest/bouya-core" 2>/dev/null | awk '/not found/ {print $1}' || true)
+    if [ -n "$missing" ]; then
+        echo "stage-core: warning: these shared libraries are not installed here:" >&2
+        echo "$missing" | sed 's/^/stage-core:   /' >&2
+        echo "stage-core: install them on the target (e.g. libvirglrenderer1) or" >&2
+        echo "stage-core: the core will fail to start with exit code 127" >&2
+    fi
+fi

@@ -270,8 +270,13 @@ void TestDisplay::viewportSurvivesWithoutGl()
 
 void TestDisplay::glViewportConstructsAndDestroys()
 {
-    // A host without OpenGL must not crash: isReady() simply stays false and
-    // the viewport keeps using its painter path.
+    // QOpenGLWidget itself cannot survive a platform whose GL context creation
+    // fails (Qt aborts inside the widget, not in this code), and the front-end
+    // never constructs one there: ViewportWidget asks isSupported() first.
+    if (!GlViewport::isSupported())
+        QSKIP("this host cannot create an OpenGL context");
+
+    // A usable host: the widget comes up, takes a frame and goes away cleanly.
     {
         GlViewport presenter;
         presenter.resize(160, 120);

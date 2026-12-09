@@ -151,6 +151,10 @@ cmake --build ui/build -j"$(nproc)"
 
 The result is `ui/build/bouya`. It needs Qt 6 (`qt6-base-dev`,
 `qt6-base-dev-tools`, `qt6-qpa-plugins`, `libgl1-mesa-dev` on Debian/Ubuntu).
+The core it launches is linked against the host's GL and networking libraries,
+so a machine that runs the UI also needs `libvirglrenderer1`, `libepoxy0`,
+`libslirp0` and `libpixman-1-0`; `.github/scripts/stage-core.sh` names any that
+are missing.
 `zlib1g-dev` is optional: it lets the front-end read the package name out of an
 APK itself, and without it `aapt2`/`aapt` from the Android SDK is used instead.
 
