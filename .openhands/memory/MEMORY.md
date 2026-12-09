@@ -179,3 +179,28 @@ Qt 6.8.2. `/usr/local/bin/python3` has **no pytest**; use `/usr/bin/python3`.
 - `2026-12-09.md` — Bouya rebrand (GPLv2), VirGL/OpenGL, shared core API,
   Android front-end, audio + sensor bridges.
 - `archive-sage-memory.md` — unrelated archived notes.
+
+## Console input layer (2026-12-09, later)
+- Touch: `ui/input/TouchSwipe` turns mouse press/drag/release into `mtt`
+  contacts (`QmpClient::sendMultitouchBegin/Update/End`), normalising pixels to
+  0..0x7fff with `size-1` as the denominator. Rate-limited to the display
+  refresh; `end()` always emits the final position before the lift.
+- Keymapper `KeyZone` (JSON `zones`): a held key keeps a contact down at the
+  zone centre. Zones win over `taps` for the same key.
+- Gamepad: `ui/input/GamepadMapper` parses `/dev/input/js*` (`struct js_event`,
+  8-byte records, buffered across reads) and maps buttons to qcodes via
+  `input-send-event` (`QmpClient::sendKeyEvent`, unlike `sendKey` it does not
+  synthesise a press/release pair). Profiles: `ouya`, `classic-touch`,
+  `racing-tilt`.
+- Tilt: `SensorBridge::setTilt/tick` smooths (alpha per 1/60 s step) before
+  writing accel+orientation samples; driven by `MainWindow::m_tiltTimer` (16 ms).
+- Launch: `bouya --run <apk> [--obb p] [--package n] [--fullscreen]`.
+  `app/ApkManifest` unzips + parses binary AXML itself (needs zlib; falls back
+  to `aapt2`/`aapt`), `app/LaunchSequence` runs `adb install -r -g`, pushes to
+  `/sdcard/Android/obb/<pkg>/`, then `monkey -p <pkg> -c ...LAUNCHER 1`.
+  `MainWindow::pollBootCompleted` polls `getprop sys.boot_completed` every 2 s.
+- AXML gotcha: `attributeStart` is relative to the attrExt struct (chunk+16),
+  not the chunk start.
+- `ui/tests/test_input.cpp` covers all of the above (27 cases); build the UI
+  **in-tree** (`cmake -S ui -B ui/build`) or `test_provisioning` cannot find
+  `tools/` by walking up from the binary.

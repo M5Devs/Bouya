@@ -52,9 +52,13 @@ public:
     /** ``adb -s <serial>`` prefix, or just ``adb`` when serial is empty. */
     static QStringList baseArguments(const QString &serial = QString());
 
-    /** ``adb install -r <apk>`` */
+    /**
+     * ``adb install -r <apk>``, with ``-g`` (grant all runtime permissions) by
+     * default.  ``adb install -g`` is adb's front end for ``pm install -g``.
+     */
     static QStringList installArguments(const QString &apkPath,
-                                        const QString &serial = QString());
+                                        const QString &serial = QString(),
+                                        bool grantPermissions = true);
 
     /** ``adb push <local> <remote>`` */
     static QStringList pushArguments(const QString &localPath,
@@ -81,8 +85,11 @@ public:
     void setSerial(const QString &serial);
     QString serial() const { return m_serial; }
 
-    /** Run ``adb install -r`` on *apkPath*. */
-    bool installApk(const QString &apkPath);
+    /** Run ``adb install -r -g`` on *apkPath*. */
+    bool installApk(const QString &apkPath, bool grantPermissions = true);
+
+    /** Run adb with explicit *arguments* (e.g. a shell command). */
+    bool run(const QStringList &arguments);
     /** Push a single file to *remotePath*. */
     bool pushFile(const QString &localPath, const QString &remotePath);
     /** Send an Android key code (e.g. 4 for Back). */
@@ -98,8 +105,6 @@ signals:
     void failed(const QString &message);
 
 private:
-    bool run(const QStringList &arguments);
-
     ToolRunner *m_runner = nullptr;
     QProcess *m_screencap = nullptr;
     QString m_screencapPath;

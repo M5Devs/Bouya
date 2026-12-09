@@ -63,6 +63,27 @@ public:
     /** Sends one orientation sample (degrees). */
     bool setOrientation(double yaw, double pitch, double roll);
 
+    /**
+     * Sets the tilt target, in degrees.  Games that steer with the
+     * accelerometer expect a smooth signal, so the value is filtered here and
+     * the smoothed reading is what reaches the guest: a raw stick or key input
+     * steps in discrete jumps that the game reads as shaking.
+     */
+    void setTilt(double rollDeg, double pitchDeg);
+    /** Filter coefficient, 0..1: higher follows the target faster. */
+    void setTiltSmoothing(double alpha);
+    double tiltSmoothing() const { return m_tiltAlpha; }
+
+    /** Current smoothed tilt, in degrees. */
+    double tiltRoll() const { return m_tiltRoll; }
+    double tiltPitch() const { return m_tiltPitch; }
+
+    /**
+     * Advance the filter by one step and push a sample when it moved.
+     * Returns true when a sample was written.
+     */
+    bool tick(double dtSeconds);
+
     /** Base path of the pipe chardev (empty when stopped). */
     QString pipeBase() const { return m_pipeBase; }
 
@@ -73,6 +94,12 @@ private:
     QString m_writePath;
     int m_fd = -1;
     bool m_warned = false;
+
+    double m_tiltTargetRoll = 0.0;
+    double m_tiltTargetPitch = 0.0;
+    double m_tiltRoll = 0.0;
+    double m_tiltPitch = 0.0;
+    double m_tiltAlpha = 0.25;
 };
 
 #endif // BOUYA_SENSORBRIDGE_H

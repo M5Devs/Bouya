@@ -91,6 +91,7 @@ add_executable(test_task_e
     ${CMAKE_SOURCE_DIR}/ui/DropHelper.cpp
     ${CMAKE_SOURCE_DIR}/ui/GlViewport.cpp
     ${CMAKE_SOURCE_DIR}/ui/ViewportWidget.cpp
+    ${CMAKE_SOURCE_DIR}/input/TouchSwipe.cpp
     ${CMAKE_SOURCE_DIR}/ui/SharedFolderDialog.cpp
     ${CMAKE_SOURCE_DIR}/ui/KeymapperDialog.cpp
     ${CMAKE_SOURCE_DIR}/keymapper/Keymap.cpp
@@ -110,6 +111,7 @@ add_executable(test_display
     ${CMAKE_SOURCE_DIR}/display/FrameBuffer.cpp
     ${CMAKE_SOURCE_DIR}/ui/GlViewport.cpp
     ${CMAKE_SOURCE_DIR}/ui/ViewportWidget.cpp
+    ${CMAKE_SOURCE_DIR}/input/TouchSwipe.cpp
     ${CMAKE_SOURCE_DIR}/keymapper/Keymap.cpp
     ${CMAKE_SOURCE_DIR}/keymapper/KeymapperEngine.cpp
     ${CMAKE_SOURCE_DIR}/keymapper/KeymapperOverlay.cpp
@@ -156,6 +158,31 @@ else()
         Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test Qt5::OpenGL)
 endif()
 
+# Console input: mouse-as-finger translation, gamepad mapping, joystick
+# parsing, the tilt filter, the command line, the APK manifest reader and the
+# install plan.
+add_executable(test_input
+    test_input.cpp
+    ${CMAKE_SOURCE_DIR}/input/TouchSwipe.cpp
+    ${CMAKE_SOURCE_DIR}/input/GamepadMapper.cpp
+    ${CMAKE_SOURCE_DIR}/input/SensorBridge.cpp
+    ${CMAKE_SOURCE_DIR}/app/LaunchOptions.cpp
+    ${CMAKE_SOURCE_DIR}/app/ApkManifest.cpp
+    ${CMAKE_SOURCE_DIR}/app/LaunchSequence.cpp
+    ${CMAKE_SOURCE_DIR}/tools/AdbClient.cpp
+    ${CMAKE_SOURCE_DIR}/tools/ToolRunner.cpp
+    ${CMAKE_SOURCE_DIR}/core_bridge/QmpClient.cpp
+)
+
+target_include_directories(test_input PRIVATE
+    ${CMAKE_SOURCE_DIR}
+)
+
+if(ZLIB_FOUND)
+    target_link_libraries(test_input PRIVATE ZLIB::ZLIB)
+    target_compile_definitions(test_input PRIVATE BOUYA_HAVE_ZLIB)
+endif()
+
 # Guest audio and the sensor pipe: both are FIFO-based, so the suite feeds the
 # FIFO itself and checks the front-end side end to end.
 add_executable(test_media
@@ -171,6 +198,8 @@ target_include_directories(test_media PRIVATE
 if(BOUYA_QT_VERSION EQUAL 6)
     target_link_libraries(test_media PRIVATE
         Qt6::Core Qt6::Network Qt6::Test)
+    target_link_libraries(test_input PRIVATE
+        Qt6::Core Qt6::Network Qt6::Test)
     if(TARGET Qt6::Multimedia)
         target_link_libraries(test_media PRIVATE Qt6::Multimedia)
         target_compile_definitions(test_media PRIVATE BOUYA_HAS_MULTIMEDIA)
@@ -178,11 +207,15 @@ if(BOUYA_QT_VERSION EQUAL 6)
 else()
     target_link_libraries(test_media PRIVATE
         Qt5::Core Qt5::Network Qt5::Test)
+    target_link_libraries(test_input PRIVATE
+        Qt5::Core Qt5::Network Qt5::Test)
 endif()
 
 add_test(NAME emulator_runner COMMAND test_emulator_runner)
 add_test(NAME qmp_client COMMAND test_qmp_client)
 add_test(NAME media COMMAND test_media)
+add_test(NAME input COMMAND test_input)
+set_tests_properties(input PROPERTIES TIMEOUT 120)
 set_tests_properties(media PROPERTIES TIMEOUT 120)
 
 # Keymapper and Task E suites need a QApplication, so run them offscreen.

@@ -24,6 +24,8 @@
 #include <QPixmap>
 #include <QWidget>
 
+#include "input/TouchSwipe.h"
+
 class QLabel;
 class QTimer;
 class GlViewport;
@@ -87,6 +89,17 @@ public:
     void setKeymapperEngine(KeymapperEngine *engine);
     KeymapperEngine *keymapperEngine() const { return m_engine; }
 
+    /**
+     * Turn the left mouse button into a finger: press, drag and release become
+     * a multi-touch contact, which is what touch-only Android games expect.
+     * Disabled by default so the keymapper keeps the mouse.
+     */
+    void setTouchSwipeEnabled(bool enabled);
+    bool isTouchSwipeEnabled() const { return m_touchSwipeEnabled; }
+
+    /** The swipe translator, exposed so its rate limit can be tuned. */
+    TouchSwipe *touchSwipe() const { return m_touchSwipe; }
+
 signals:
     /**
      * Emitted with the local paths of the files dropped on the viewport.
@@ -97,6 +110,9 @@ signals:
     void dragActiveChanged(bool active);
     /** Emitted when the presentation path switches between GL and QPainter. */
     void presentationReady(bool accelerated);
+
+    /** A multi-touch contact event from the mouse-as-finger mode. */
+    void touchSwipeEvent(const TouchSwipe::Event &event);
 
     /** Raw mouse press/release with *button* ("left"/"right"/"middle"). */
     void mousePressed(const QString &button);
@@ -134,6 +150,8 @@ private:
     GlViewport *m_gl = nullptr;
     QTimer *m_presentTimer = nullptr;
     KeymapperEngine *m_engine = nullptr;
+    TouchSwipe *m_touchSwipe = nullptr;
+    bool m_touchSwipeEnabled = false;
 
     QPixmap m_frame;      ///< QPainter fallback frame.
     QImage m_pendingFrame; ///< Newest frame waiting for the next present slot.

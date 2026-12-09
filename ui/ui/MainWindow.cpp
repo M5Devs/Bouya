@@ -29,6 +29,8 @@
 
 #include "core_bridge/QmpClient.h"
 #include "display/FrameBuffer.h"
+#include "app/LaunchSequence.h"
+#include "input/GamepadMapper.h"
 #include "keymapper/KeymapperEngine.h"
 #include "keymapper/KeymapperOverlay.h"
 #include "process/EmulatorRunner.h"
@@ -302,9 +304,60 @@ MainWindow::MainWindow(QWidget *parent)
             m_viewport->overlay()->setEngine(m_keymapper);
     }
 
+    m_gamepad = new GamepadMapper(this);
+    m_gamepad->setProfile(GamepadMapper::Profile::Ouya);
+    connect(m_gamepad, &GamepadMapper::buttonChanged, this,
+            [this](const QString &qcode, bool pressed) {
+                if (m_qmp->isReady())
+                    m_qmp->sendKeyEvent(qcode, pressed);
+            });
+    connect(m_gamepad, &GamepadMapper::touchpadMoved, this,
+            [this](int x, int y) {
+                if (!m_qmp->isReady())
+                    return;
+                if (m_gamepadTouchActive)
+                    m_qmp->sendTouchMove(x, y);
+                else {
+                    m_qmp->sendTouchDown(x, y);
+                    m_gamepadTouchActive = true;
+                }
+            });
+    connect(m_gamepad, &GamepadMapper::touchpadReleased, this, [this]() {
+        if (m_gamepadTouchActive && m_qmp->isReady())
+            m_qmp->sendTouchUp();
+        m_gamepadTouchActive = false;
+    });
+    connect(m_gamepad, &GamepadMapper::tiltChanged,
+            this, &MainWindow::onGamepadTilt);
+
+    m_launchSequence = new LaunchSequence(m_adb, this);
+    connect(m_launchSequence, &LaunchSequence::stepStarted, this,
+            [this](const QString &label) {
+                appendLog(label);
+                setStatusMessage(label);
+            });
+    connect(m_launchSequence, &LaunchSequence::logLine,
+            this, &MainWindow::appendLog);
+    connect(m_launchSequence, &LaunchSequence::finished, this,
+            [this](bool ok, const QString &message) {
+                appendLog(message);
+                setStatusMessage(message);
+                if (!ok)
+                    showToast(message);
+            });
+    connect(m_adb, &AdbClient::outputLine, this, [this](const QString &line) {
+        if (m_bootProbePending)
+            m_bootProbeOutput += line + QLatin1Char('\n');
+    });
+    connect(m_adb, &AdbClient::finished, this, &MainWindow::onBootProbeFinished);
+
     m_adbTimer = new QTimer(this);
     m_adbTimer->setInterval(kAdbPollIntervalMs);
     connect(m_adbTimer, &QTimer::timeout, this, &MainWindow::pollAdbStatus);
+
+    m_tiltTimer = new QTimer(this);
+    m_tiltTimer->setInterval(16);
+    connect(m_tiltTimer, &QTimer::timeout, this, &MainWindow::onTiltTick);
 
     m_displayTimer = new QTimer(this);
     m_displayTimer->setInterval(kFrameIntervalMs);
@@ -404,6 +457,24 @@ void MainWindow::setupConnections()
         connect(m_viewport, &ViewportWidget::filesDropped,
                 this, &MainWindow::onFilesDropped);
         // Mouse input feeds the keymapper's tap and crosshair mappings.
+        // Mouse-as-finger: each contact phase becomes an mtt event on the
+        // virtio-multitouch screen, which is what a swipe needs to look like.
+        connect(m_viewport, &ViewportWidget::touchSwipeEvent, this,
+                [this](const TouchSwipe::Event &event) {
+                    if (!m_qmp->isReady())
+                        return;
+                    switch (event.phase) {
+                    case TouchSwipe::Phase::Begin:
+                        m_qmp->sendMultitouchBegin(event.slot, event.x, event.y);
+                        break;
+                    case TouchSwipe::Phase::Update:
+                        m_qmp->sendMultitouchUpdate(event.slot, event.x, event.y);
+                        break;
+                    case TouchSwipe::Phase::End:
+                        m_qmp->sendMultitouchEnd(event.slot);
+                        break;
+                    }
+                });
         connect(m_viewport, &ViewportWidget::mousePressed, this,
                 [this](const QString &button) {
                     if (m_keymapperEnabled)
@@ -469,6 +540,137 @@ void MainWindow::setupConnections()
     }
 }
 
+void MainWindow::applyLaunchOptions(const LaunchOptions &options)
+{
+    m_launch = options;
+
+    if (!options.profile.isEmpty()) {
+        bool ok = false;
+        const GamepadMapper::Profile profile =
+            GamepadMapper::profileFromName(options.profile, &ok);
+        if (ok && m_gamepad)
+            m_gamepad->setProfile(profile);
+        // The touch profiles own the mouse, so the keymapper steps aside.
+        const bool touchProfile = profile == GamepadMapper::Profile::ClassicTouch;
+        if (m_viewport)
+            m_viewport->setTouchSwipeEnabled(touchProfile);
+    }
+
+    // Drive the toggle rather than the window directly so the toolbar button
+    // and the sidebar state stay in step with the command line.
+    if (options.fullscreen)
+        ui->fullscreenButton->setChecked(true);
+
+    if (!options.apkPath.isEmpty()) {
+        // Resolve the package before boot so a bad APK fails immediately
+        // instead of after a two-minute boot with nothing on screen.
+        QString launchError;
+        if (!m_launchSequence->prepare(options, &launchError)) {
+            appendLog(tr("Launch: %1").arg(launchError));
+            showToast(launchError);
+            return;
+        }
+        appendLog(tr("Launch: %1 (%2)").arg(options.apkPath,
+                                            m_launchSequence->packageName()));
+        if (!m_bootTimer) {
+            m_bootTimer = new QTimer(this);
+            m_bootTimer->setInterval(2000);
+            connect(m_bootTimer, &QTimer::timeout, this, &MainWindow::pollBootCompleted);
+        }
+        m_bootTimer->start();
+        setStatusMessage(tr("Waiting for Android to boot…"));
+    }
+}
+
+void MainWindow::startGamepad()
+{
+    if (!m_gamepad)
+        return;
+    if (m_launch.noGamepad)
+        return;
+    if (m_joystick && m_joystick->isRunning())
+        return;
+
+    m_joystick = m_joystick ? m_joystick : new JoystickReader(this);
+    if (!m_launch.joystick.isEmpty())
+        m_joystick->setDevicePath(m_launch.joystick);
+
+    QString error;
+    if (!m_joystick->start(m_gamepad, &error)) {
+        appendLog(tr("Gamepad: %1").arg(error));
+        return;
+    }
+    appendLog(tr("Gamepad: reading %1").arg(m_joystick->devicePath()));
+}
+
+void MainWindow::stopGamepad()
+{
+    if (m_joystick)
+        m_joystick->stop();
+    if (m_gamepad)
+        m_gamepad->releaseAll();
+}
+
+void MainWindow::onGamepadTilt(double rollDeg, double pitchDeg)
+{
+    if (m_sensors)
+        m_sensors->setTilt(rollDeg, pitchDeg);
+}
+
+void MainWindow::onTiltTick()
+{
+    if (!m_sensors)
+        return;
+    const double dt = m_tiltClock.isValid() ? m_tiltClock.restart() / 1000.0 : 0.016;
+    m_sensors->tick(dt);
+}
+
+void MainWindow::pollBootCompleted()
+{
+    if (!m_launchSequence || m_launch.apkPath.isEmpty()) {
+        if (m_bootTimer)
+            m_bootTimer->stop();
+        return;
+    }
+    if (m_launchSequence->isRunning()) {
+        // The install is under way; nothing left to poll for.
+        if (m_bootTimer)
+            m_bootTimer->stop();
+        return;
+    }
+    if (m_bootProbePending || m_adb->isBusy())
+        return;
+
+    m_bootProbeOutput.clear();
+    m_bootProbePending = true;
+    if (!m_adb->run(AdbClient::shellArguments(
+            QStringLiteral("getprop sys.boot_completed")))) {
+        m_bootProbePending = false;
+        appendLog(tr("adb is not available; cannot install the game."));
+        if (m_bootTimer)
+            m_bootTimer->stop();
+    }
+}
+
+void MainWindow::onBootProbeFinished(bool success, int exitCode)
+{
+    if (!m_bootProbePending)
+        return;
+    m_bootProbePending = false;
+    Q_UNUSED(exitCode);
+
+    // adb itself fails while the guest has no adbd yet, and the property is
+    // empty until the framework is up.  Both simply mean "not yet".
+    if (!success || !m_bootProbeOutput.contains(QLatin1Char('1')))
+        return;
+
+    if (m_bootTimer)
+        m_bootTimer->stop();
+    appendLog(tr("Android is up; installing the game."));
+    if (!m_launchSequence->start())
+        appendLog(tr("Could not start the install sequence."));
+}
+
 void MainWindow::onPowerClicked()
 {
     if (m_runner->isRunning()) {
@@ -509,10 +711,16 @@ void MainWindow::onPowerClicked()
         appendLog(tr("Failed to launch the emulator."));
         m_audio->stop();
         m_sensors->stop();
+        stopGamepad();
         return;
     }
 
     setStatusMessage(tr("Starting…"));
+
+    // A console without its pad is useless; open it as soon as the guest runs.
+    startGamepad();
+    m_tiltClock.start();
+    m_tiltTimer->start();
 }
 
 void MainWindow::onShutdownClicked()
@@ -1022,6 +1230,8 @@ void MainWindow::onRunnerStateChanged(EmulatorRunner::State state)
             m_audio->stop();
         if (m_sensors)
             m_sensors->stop();
+        stopGamepad();
+        m_tiltTimer->stop();
         stopDisplayCapture();
         if (m_viewport) {
             m_viewport->clearFrame();

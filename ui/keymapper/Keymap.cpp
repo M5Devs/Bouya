@@ -63,6 +63,36 @@ KeyTap tapFromJson(const QJsonObject &obj)
     return tap;
 }
 
+QJsonObject zoneToJson(const KeyZone &zone)
+{
+    QJsonObject obj;
+    obj[QStringLiteral("key")] = zone.key;
+    obj[QStringLiteral("x1")] = zone.x1;
+    obj[QStringLiteral("y1")] = zone.y1;
+    obj[QStringLiteral("x2")] = zone.x2;
+    obj[QStringLiteral("y2")] = zone.y2;
+    if (!zone.label.isEmpty())
+        obj[QStringLiteral("label")] = zone.label;
+    return obj;
+}
+
+KeyZone zoneFromJson(const QJsonObject &obj)
+{
+    KeyZone zone;
+    zone.key = obj.value(QStringLiteral("key")).toString();
+    const int x1 = clampNormalised(obj.value(QStringLiteral("x1")).toInt(0x2000));
+    const int y1 = clampNormalised(obj.value(QStringLiteral("y1")).toInt(0x2000));
+    const int x2 = clampNormalised(obj.value(QStringLiteral("x2")).toInt(0x6000));
+    const int y2 = clampNormalised(obj.value(QStringLiteral("y2")).toInt(0x6000));
+    // Accept corners in any order so a hand-edited profile still loads.
+    zone.x1 = qMin(x1, x2);
+    zone.x2 = qMax(x1, x2);
+    zone.y1 = qMin(y1, y2);
+    zone.y2 = qMax(y1, y2);
+    zone.label = obj.value(QStringLiteral("label")).toString();
+    return zone;
+}
+
 } // namespace
 
 QJsonObject Keymap::toJson() const
@@ -76,6 +106,11 @@ QJsonObject Keymap::toJson() const
     for (const KeyTap &tap : taps)
         tapsArray.append(tapToJson(tap));
     root[QStringLiteral("taps")] = tapsArray;
+
+    QJsonArray zonesArray;
+    for (const KeyZone &zone : zones)
+        zonesArray.append(zoneToJson(zone));
+    root[QStringLiteral("zones")] = zonesArray;
 
     QJsonObject dpadObj;
     dpadObj[QStringLiteral("enabled")] = dpad.enabled;
@@ -108,6 +143,12 @@ Keymap Keymap::fromJson(const QJsonObject &object, bool *ok)
     for (const QJsonValue &value : tapsArray) {
         if (value.isObject())
             map.taps.append(tapFromJson(value.toObject()));
+    }
+
+    const QJsonArray zonesArray = object.value(QStringLiteral("zones")).toArray();
+    for (const QJsonValue &value : zonesArray) {
+        if (value.isObject())
+            map.zones.append(zoneFromJson(value.toObject()));
     }
 
     const QJsonObject dpadObj = object.value(QStringLiteral("dpad")).toObject();
@@ -191,7 +232,8 @@ Keymap Keymap::load(const QString &filePath, bool *ok, QString *error)
 
 bool Keymap::isEmpty() const
 {
-    return taps.isEmpty() && !dpad.enabled && !crosshair.enabled;
+    return taps.isEmpty() && zones.isEmpty() && !dpad.enabled
+           && !crosshair.enabled;
 }
 
 QString Keymap::profilesDirectory()

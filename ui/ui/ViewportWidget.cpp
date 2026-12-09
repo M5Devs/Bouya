@@ -92,6 +92,11 @@ ViewportWidget::ViewportWidget(QWidget *parent)
     m_overlay->setMappingMode(false);
     m_overlay->raise();
 
+    m_touchSwipe = new TouchSwipe(this);
+    m_touchSwipe->setViewportSize(size());
+    connect(m_touchSwipe, &TouchSwipe::eventEmitted, this,
+            [this](const TouchSwipe::Event &event) { emit touchSwipeEvent(event); });
+
     // Present at the display refresh rate when it can be discovered; 60 Hz is
     // a safe default for headless/offscreen platforms.
     qreal refreshRate = 60.0;
@@ -357,6 +362,8 @@ void ViewportWidget::resizeEvent(QResizeEvent *event)
 
 void ViewportWidget::syncChildGeometry()
 {
+    if (m_touchSwipe)
+        m_touchSwipe->setViewportSize(size());
     if (m_gl)
         m_gl->setGeometry(rect());
     if (m_dropBorder)
@@ -370,8 +377,22 @@ void ViewportWidget::syncOverlayGeometry()
     m_overlay->raise();
 }
 
+void ViewportWidget::setTouchSwipeEnabled(bool enabled)
+{
+    m_touchSwipeEnabled = enabled;
+    if (m_touchSwipe)
+        m_touchSwipe->setViewportSize(size());
+}
+
 void ViewportWidget::mousePressEvent(QMouseEvent *event)
 {
+    // Mouse-as-finger takes the left button before the keymapper sees it.
+    if (m_touchSwipeEnabled && m_touchSwipe && event->button() == Qt::LeftButton) {
+        m_touchSwipe->begin(event->pos());
+        event->accept();
+        return;
+    }
+
     const QString button = buttonName(event->button());
     if (!m_engine || button.isEmpty()) {
         QWidget::mousePressEvent(event);
@@ -386,6 +407,12 @@ void ViewportWidget::mousePressEvent(QMouseEvent *event)
 
 void ViewportWidget::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (m_touchSwipeEnabled && m_touchSwipe && event->button() == Qt::LeftButton) {
+        m_touchSwipe->end(event->pos());
+        event->accept();
+        return;
+    }
+
     const QString button = buttonName(event->button());
     if (!m_engine || button.isEmpty()) {
         QWidget::mouseReleaseEvent(event);
@@ -399,6 +426,12 @@ void ViewportWidget::mouseReleaseEvent(QMouseEvent *event)
 
 void ViewportWidget::mouseMoveEvent(QMouseEvent *event)
 {
+    if (m_touchSwipeEnabled && m_touchSwipe && m_touchSwipe->isActive()) {
+        m_touchSwipe->move(event->pos());
+        event->accept();
+        return;
+    }
+
     if (!m_engine) {
         QWidget::mouseMoveEvent(event);
         return;

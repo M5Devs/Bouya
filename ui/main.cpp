@@ -17,6 +17,7 @@
  * this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "app/LaunchOptions.h"
 #include "ui/MainWindow.h"
 
 #include <QApplication>
@@ -51,7 +52,27 @@ int main(int argc, char *argv[])
 
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/bouya.svg")));
 
+    // A console is started with a game, so the command line can install and
+    // run one directly; with no arguments the library window opens as usual.
+    QString parseError;
+    const LaunchOptions options =
+        LaunchOptions::parse(QApplication::arguments().mid(1), &parseError);
+    if (!parseError.isEmpty()) {
+        fprintf(stderr, "bouya: %s\n\n%s", qPrintable(parseError),
+                qPrintable(LaunchOptions::usage()));
+        return 2;
+    }
+    if (options.version) {
+        fprintf(stdout, "%s\n", qPrintable(LaunchOptions::versionString()));
+        return 0;
+    }
+    if (options.help) {
+        fprintf(stdout, "%s", qPrintable(LaunchOptions::usage()));
+        return 0;
+    }
+
     MainWindow window;
+    window.applyLaunchOptions(options);
     window.show();
 
     return app.exec();

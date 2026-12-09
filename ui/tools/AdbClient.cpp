@@ -69,10 +69,14 @@ QStringList AdbClient::baseArguments(const QString &serial)
 }
 
 QStringList AdbClient::installArguments(const QString &apkPath,
-                                        const QString &serial)
+                                        const QString &serial,
+                                        bool grantPermissions)
 {
     QStringList args = baseArguments(serial);
-    args << QStringLiteral("install") << QStringLiteral("-r") << apkPath;
+    args << QStringLiteral("install") << QStringLiteral("-r");
+    if (grantPermissions)
+        args << QStringLiteral("-g");
+    args << apkPath;
     return args;
 }
 
@@ -115,11 +119,11 @@ void AdbClient::setSerial(const QString &serial)
     m_serial = serial;
 }
 
-bool AdbClient::installApk(const QString &apkPath)
+bool AdbClient::installApk(const QString &apkPath, bool grantPermissions)
 {
     if (apkPath.isEmpty())
         return false;
-    return run(installArguments(apkPath, m_serial));
+    return run(installArguments(apkPath, m_serial, grantPermissions));
 }
 
 bool AdbClient::pushFile(const QString &localPath, const QString &remotePath)

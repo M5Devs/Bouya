@@ -92,6 +92,7 @@ private:
     bool m_crosshairActive = false;
 
     QSet<QString> m_pressed;    ///< Currently held qcodes.
+    QSet<QString> m_zonesHeld;  ///< Zone keys currently holding a contact.
 };
 
 #endif // BOUYA_KEYMAPPERENGINE_H

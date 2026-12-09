@@ -20,11 +20,14 @@
 #ifndef BOUYA_MAINWINDOW_H
 #define BOUYA_MAINWINDOW_H
 
+#include <QElapsedTimer>
 #include <QJsonValue>
 #include <QMainWindow>
 #include <QPointer>
 
+#include "app/LaunchOptions.h"
 #include "audio/AudioOutput.h"
+#include "input/GamepadMapper.h"
 #include "input/SensorBridge.h"
 #include "keymapper/Keymap.h"
 #include "process/EmulatorRunner.h"
@@ -37,6 +40,8 @@ QT_END_NAMESPACE
 class QLabel;
 class QTimer;
 class AdbClient;
+class JoystickReader;
+class LaunchSequence;
 class KeymapperDialog;
 class KeymapperEngine;
 class QmpClient;
@@ -54,6 +59,12 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
+
+    /**
+     * Apply the command line before the window is shown: fullscreen, gamepad
+     * profile and the APK to install once the guest has booted.
+     */
+    void applyLaunchOptions(const LaunchOptions &options);
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -173,6 +184,31 @@ private:
 
     /** Persisted, user-editable emulator settings. */
     EmulatorConfig m_config;
+
+    /** Command line launch request (APK, OBB, profile). */
+    LaunchOptions m_launch;
+    LaunchSequence *m_launchSequence = nullptr;
+    QTimer *m_bootTimer = nullptr;
+    bool m_bootPolled = false;
+
+    GamepadMapper *m_gamepad = nullptr;
+    JoystickReader *m_joystick = nullptr;
+
+    /** Tilt integration tick, driven by the display timer. */
+    QElapsedTimer m_tiltClock;
+    QTimer *m_tiltTimer = nullptr;
+    bool m_gamepadTouchActive = false;
+    bool m_bootProbePending = false;
+    QString m_bootProbeOutput;
+
+    void startGamepad();
+    void stopGamepad();
+    void onGamepadTilt(double rollDeg, double pitchDeg);
+    /** Advance the tilt filter and push a sample to the guest. */
+    void onTiltTick();
+    /** Poll sys.boot_completed once the guest is up; install the APK then. */
+    void pollBootCompleted();
+    void onBootProbeFinished(bool success, int exitCode);
 
     /** Last package chosen in V-Flash, remembered across dialog sessions. */
     QString m_lastFlashPackage;

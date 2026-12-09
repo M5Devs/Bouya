@@ -192,6 +192,8 @@ private slots:
 
     void qcodeForQtKeyMapsLettersAndSpecials();
 
+    void keymapZonesRoundTripThroughJson();
+    void engineHoldsAZoneContactWhileTheKeyIsDown();
     void engineSendsTapForBoundKey();
     void engineSendsTouchDragForDpad();
     void engineIgnoresKeysWhenDisabled();
@@ -229,6 +231,86 @@ void TestKeymapper::keymapRoundTripsThroughJson()
     const Keymap parsed = Keymap::fromJson(map.toJson(), &ok);
     QVERIFY(ok);
     QCOMPARE(parsed, map);
+}
+
+void TestKeymapper::keymapZonesRoundTripThroughJson()
+{
+    Keymap map;
+    map.name = QStringLiteral("Stick");
+
+    KeyZone zone;
+    zone.key = QStringLiteral("w");
+    zone.x1 = 0x1000;
+    zone.y1 = 0x6000;
+    zone.x2 = 0x3000;
+    zone.y2 = 0x7000;
+    zone.label = QStringLiteral("Stick up");
+    map.zones.append(zone);
+
+    bool ok = false;
+    const Keymap parsed = Keymap::fromJson(map.toJson(), &ok);
+    QVERIFY(ok);
+    QCOMPARE(parsed.zones.size(), 1);
+    QCOMPARE(parsed.zones.first(), zone);
+    QCOMPARE(parsed.zones.first().centerX(), 0x2000);
+    QCOMPARE(parsed.zones.first().centerY(), 0x6800);
+
+    // A hand-edited profile with swapped corners still loads as a rectangle.
+    QJsonObject raw;
+    raw[QStringLiteral("key")] = QStringLiteral("q");
+    raw[QStringLiteral("x1")] = 0x6000;
+    raw[QStringLiteral("y1")] = 0x7000;
+    raw[QStringLiteral("x2")] = 0x1000;
+    raw[QStringLiteral("y2")] = 0x2000;
+    QJsonObject root;
+    root[QStringLiteral("zones")] = QJsonArray { raw };
+    const Keymap swapped = Keymap::fromJson(root);
+    QCOMPARE(swapped.zones.first().x1, 0x1000);
+    QCOMPARE(swapped.zones.first().x2, 0x6000);
+    QCOMPARE(swapped.zones.first().y1, 0x2000);
+    QCOMPARE(swapped.zones.first().y2, 0x7000);
+}
+
+void TestKeymapper::engineHoldsAZoneContactWhileTheKeyIsDown()
+{
+    RecordingQmpServer server;
+    QmpClient client;
+    QVERIFY(server.handshake(client));
+
+    Keymap map;
+    KeyZone zone;
+    zone.key = QStringLiteral("w");
+    zone.x1 = 0x2000;
+    zone.y1 = 0x2000;
+    zone.x2 = 0x4000;
+    zone.y2 = 0x4000;
+    map.zones.append(zone);
+
+    KeymapperEngine engine;
+    engine.setQmpClient(&client);
+    engine.setKeymap(map);
+    engine.setEnabled(true);
+
+    QVERIFY(engine.handleKeyPress(QStringLiteral("w")));
+    QTRY_VERIFY(server.requests.size() >= 1);
+    // The press anchors a contact at the centre of the zone.
+    QCOMPARE(findAxis(server.lastEvents, QStringLiteral("x"))
+                 .value(QStringLiteral("value")).toInt(), zone.centerX());
+    QCOMPARE(findAxis(server.lastEvents, QStringLiteral("y"))
+                 .value(QStringLiteral("value")).toInt(), zone.centerY());
+    QCOMPARE(countEvents(server.lastEvents, QStringLiteral("btn")), 1);
+
+    // Holding the key must not re-send anything; release lifts the contact.
+    const int afterPress = server.requests.size();
+    engine.handleKeyPress(QStringLiteral("w"));
+    QCOMPARE(server.requests.size(), afterPress);
+
+    QVERIFY(engine.handleKeyRelease(QStringLiteral("w")));
+    QTRY_VERIFY(server.requests.size() > afterPress);
+    const QJsonObject btn = server.lastEvents.last().toObject()
+                                .value(QStringLiteral("data")).toObject();
+    QCOMPARE(btn.value(QStringLiteral("button")).toString(), QStringLiteral("touch"));
+    QCOMPARE(btn.value(QStringLiteral("down")).toBool(), false);
 }
 
 void TestKeymapper::keymapClampsCoordinates()

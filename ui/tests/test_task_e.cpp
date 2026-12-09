@@ -79,7 +79,12 @@ void TestTaskE::dropDestinationRootsUnderDownloads()
 
 void TestTaskE::adbCommandBuilders()
 {
+    // -g grants runtime permissions at install time, which is what a console
+    // game with no way to answer a permission dialog needs.
     QCOMPARE(AdbClient::installArguments(QStringLiteral("/tmp/x.apk")),
+             QStringList({ QStringLiteral("install"), QStringLiteral("-r"),
+                           QStringLiteral("-g"), QStringLiteral("/tmp/x.apk") }));
+    QCOMPARE(AdbClient::installArguments(QStringLiteral("/tmp/x.apk"), QString(), false),
              QStringList({ QStringLiteral("install"), QStringLiteral("-r"),
                            QStringLiteral("/tmp/x.apk") }));
 

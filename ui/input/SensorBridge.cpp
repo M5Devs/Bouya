@@ -24,6 +24,7 @@
 #include <QJsonObject>
 
 #include <cerrno>
+#include <cmath>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -127,6 +128,40 @@ bool SensorBridge::setAccelerometer(double x, double y, double z)
     object.insert(QStringLiteral("y"), y);
     object.insert(QStringLiteral("z"), z);
     return sendLine(QJsonDocument(object).toJson(QJsonDocument::Compact));
+}
+
+void SensorBridge::setTilt(double rollDeg, double pitchDeg)
+{
+    // Keep the target in a range a phone would plausibly report; beyond 90
+    // degrees the "gravity" vector flips sign and games read it as a shake.
+    m_tiltTargetRoll = qBound(-90.0, rollDeg, 90.0);
+    m_tiltTargetPitch = qBound(-90.0, pitchDeg, 90.0);
+}
+
+void SensorBridge::setTiltSmoothing(double alpha)
+{
+    m_tiltAlpha = qBound(0.01, alpha, 1.0);
+}
+
+bool SensorBridge::tick(double dtSeconds)
+{
+    // The coefficient is expressed per 1/60 s step so the filter behaves the
+    // same at any tick rate.
+    const double dt = qBound(0.0, dtSeconds, 1.0);
+    const double step = std::pow(1.0 - m_tiltAlpha, dt * 60.0);
+    const double alpha = 1.0 - step;
+
+    m_tiltRoll += (m_tiltTargetRoll - m_tiltRoll) * alpha;
+    m_tiltPitch += (m_tiltTargetPitch - m_tiltPitch) * alpha;
+
+    const double rollRad = m_tiltRoll * M_PI / 180.0;
+    const double pitchRad = m_tiltPitch * M_PI / 180.0;
+    const double g = 9.81;
+    const bool accelOk = setAccelerometer(g * std::sin(rollRad),
+                                          g * std::sin(pitchRad),
+                                          g * std::cos(rollRad) * std::cos(pitchRad));
+    const bool orientationOk = setOrientation(0.0, m_tiltPitch, m_tiltRoll);
+    return accelOk || orientationOk;
 }
 
 bool SensorBridge::setOrientation(double yaw, double pitch, double roll)

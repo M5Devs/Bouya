@@ -63,6 +63,7 @@ void KeymapperEngine::setEnabled(bool enabled)
     m_enabled = enabled;
     if (!m_enabled) {
         m_pressed.clear();
+        m_zonesHeld.clear();
         releaseCrosshair();
     }
 }
@@ -87,6 +88,17 @@ bool KeymapperEngine::handleKeyPress(const QString &qcode)
             emit crosshairChanged(true);
             emit statusMessage(tr("Crosshair mode active — press the toggle key to exit."));
         }
+        return true;
+    }
+
+    // Touch zones hold a contact down for as long as the key is held.
+    for (const KeyZone &zone : m_keymap.zones) {
+        if (zone.key.toLower() != key)
+            continue;
+        if (m_zonesHeld.isEmpty())
+            m_qmp->sendTouchDown(zone.centerX(), zone.centerY());
+        m_zonesHeld.insert(key);
+        m_pressed.insert(key);
         return true;
     }
 
@@ -134,6 +146,15 @@ bool KeymapperEngine::handleKeyRelease(const QString &qcode)
         return false;
 
     m_pressed.remove(key);
+
+    if (m_zonesHeld.contains(key)) {
+        m_zonesHeld.remove(key);
+        // The last zone released lifts the contact; intermediate releases
+        // leave it down so a stick built from four zones keeps tracking.
+        if (m_zonesHeld.isEmpty())
+            m_qmp->sendTouchUp();
+        return true;
+    }
 
     if (m_keymap.dpad.enabled) {
         const bool isDirection =

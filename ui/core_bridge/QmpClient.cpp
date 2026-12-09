@@ -49,6 +49,22 @@ QJsonObject absMoveEvent(const char *axis, int value)
     };
 }
 
+/** One axis of a multi-touch contact event. */
+QJsonObject multitouchEvent(const char *type, int slot, const char *axis, int value)
+{
+    return QJsonObject {
+        { QStringLiteral("type"), QStringLiteral("mtt") },
+        { QStringLiteral("data"),
+          QJsonObject {
+              { QStringLiteral("type"), QString::fromLatin1(type) },
+              { QStringLiteral("slot"), slot },
+              { QStringLiteral("tracking-id"), slot },
+              { QStringLiteral("axis"), QString::fromLatin1(axis) },
+              { QStringLiteral("value"), qBound(0, value, 0x7fff) },
+          } },
+    };
+}
+
 /** Pointer button press/release for *button*. */
 QJsonObject buttonEvent(const QString &button, bool down)
 {
@@ -369,6 +385,26 @@ int QmpClient::sendKey(const QString &qcode, bool down)
     return sendCommand(QStringLiteral("send-key"), args);
 }
 
+int QmpClient::sendKeyEvent(const QString &qcode, bool down)
+{
+    QJsonObject key;
+    key[QStringLiteral("type")] = QStringLiteral("qcode");
+    key[QStringLiteral("data")] = qcode;
+
+    QJsonObject args;
+    args[QStringLiteral("events")] = QJsonArray {
+        QJsonObject {
+            { QStringLiteral("type"), QStringLiteral("key") },
+            { QStringLiteral("data"),
+              QJsonObject {
+                  { QStringLiteral("down"), down },
+                  { QStringLiteral("key"), key },
+              } },
+        },
+    };
+    return sendCommand(QStringLiteral("input-send-event"), args);
+}
+
 int QmpClient::androidKeyCodeFor(const QString &action)
 {
     const QString key = action.trimmed().toLower();
@@ -463,6 +499,41 @@ int QmpClient::sendDrag(int x1, int y1, int x2, int y2)
         buttonEvent(QStringLiteral("touch"), false),
     };
     return sendCommand(QStringLiteral("input-send-event"), args);
+}
+
+int QmpClient::sendMultitouchBegin(int slot, int x, int y)
+{
+    QJsonObject args;
+    args[QStringLiteral("events")] = QJsonArray {
+        multitouchEvent("begin", slot, "x", x),
+        multitouchEvent("begin", slot, "y", y),
+    };
+    if (sendCommand(QStringLiteral("input-send-event"), args) < 0)
+        return -1;
+    return 2;
+}
+
+int QmpClient::sendMultitouchUpdate(int slot, int x, int y)
+{
+    QJsonObject args;
+    args[QStringLiteral("events")] = QJsonArray {
+        multitouchEvent("update", slot, "x", x),
+        multitouchEvent("update", slot, "y", y),
+    };
+    if (sendCommand(QStringLiteral("input-send-event"), args) < 0)
+        return -1;
+    return 2;
+}
+
+int QmpClient::sendMultitouchEnd(int slot)
+{
+    QJsonObject args;
+    args[QStringLiteral("events")] = QJsonArray {
+        multitouchEvent("end", slot, "x", 0),
+    };
+    if (sendCommand(QStringLiteral("input-send-event"), args) < 0)
+        return -1;
+    return 1;
 }
 
 int QmpClient::sendMouseDelta(int dx, int dy)

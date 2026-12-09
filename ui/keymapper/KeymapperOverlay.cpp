@@ -170,6 +170,19 @@ void KeymapperOverlay::paintEvent(QPaintEvent *event)
         }
     }
 
+    // Touch zones: a translucent rectangle with its bound key in the middle.
+    for (const KeyZone &zone : m_keymap.zones) {
+        const QRect area(QPoint(toPixel(zone.x1, width()), toPixel(zone.y1, height())),
+                         QPoint(toPixel(zone.x2, width()), toPixel(zone.y2, height())));
+        painter.setPen(QPen(kOutline, 2, Qt::DashLine));
+        painter.setBrush(kAccentSoft);
+        painter.drawRoundedRect(area, 10, 10);
+
+        painter.setPen(kLabel);
+        const QString text = zone.label.isEmpty() ? zone.key : zone.label;
+        painter.drawText(area, Qt::AlignCenter, text);
+    }
+
     // Tap points.
     for (int i = 0; i < m_keymap.taps.size(); ++i) {
         const KeyTap &tap = m_keymap.taps.at(i);

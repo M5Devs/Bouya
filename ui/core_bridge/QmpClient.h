@@ -93,6 +93,15 @@ public:
     int sendKey(const QString &qcode, bool down);
 
     /**
+     * Press or release a key through ``input-send-event``.
+     *
+     * Unlike sendKey() this keeps the key held until the matching release, so
+     * it is what a gamepad button needs: sendKey() always synthesises a
+     * complete press/release pair.
+     */
+    int sendKeyEvent(const QString &qcode, bool down);
+
+    /**
      * Ask the core to write a screenshot of the primary console to *filename*.
      *
      * *format* is QMP's image format name ("ppm" by default, "png" when the
@@ -146,6 +155,21 @@ public:
      * Equivalent to touchDown/sendTouchMove/sendTouchUp in one command.
      */
     int sendDrag(int x1, int y1, int x2, int y2);
+
+    /**
+     * Multi-touch contact handling for the ``virtio-multitouch`` screen.
+     *
+     * QMP models a contact as a stream of ``mtt`` events, one per axis: a
+     * begin for x and y opens a slot, updates move it, and an end lifts it.
+     * These are the events Android's ``MultitouchInputMapper`` needs, and the
+     * only way a swipe or a two-finger gesture reaches the guest as real
+     * multi-touch rather than a single pointer.
+     *
+     * *slot* is the contact slot (0..9) and doubles as the tracking id.
+     */
+    int sendMultitouchBegin(int slot, int x, int y);
+    int sendMultitouchUpdate(int slot, int x, int y);
+    int sendMultitouchEnd(int slot);
 
     /**
      * Send a relative pointer motion, used by the keymapper's crosshair mode

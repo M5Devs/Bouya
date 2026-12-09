@@ -89,6 +89,59 @@ device, and the UI presents frames through its `QPainter` path. The log says
 which path is in use: `Display: GPU-accelerated presentation.` or
 `Display: software presentation.`
 
+### Starting a game from the command line
+
+A console is used by putting a game in and pressing power, so Bouya can do the
+same from a shell:
+
+```sh
+bouya --run "/games/Soul Fjord.apk" --obb "/games/Soul Fjord.obb" --fullscreen
+```
+
+The window opens, waits for `sys.boot_completed`, installs the APK with runtime
+permissions already granted (`adb install -r -g`, adb's front end for
+`pm install -g`), pushes the OBB into `/sdcard/Android/obb/<package>/` and
+starts the launcher activity with `monkey`. The package name is read from the
+APK's compiled manifest, so no Android SDK is needed; `--package` overrides it
+when the manifest uses a feature the reader does not know. `--help` lists every
+option.
+
+### Touch input
+
+Touch-only Android games need a finger, and a desktop has a mouse, so the
+front-end can turn one into the other:
+
+* **Mouse as finger** — with the `classic-touch` profile the left button
+  becomes a multi-touch contact: press, drag and release are sent as `mtt`
+  events to the `virtio-multitouch-pci` device, rate-limited to the display
+  refresh rate so a fast flick does not flood QMP. The final position is always
+  delivered before the contact lifts, so a swipe ends where the pointer was
+  released.
+* **Keymapper touch zones** — a profile can bind a key to a rectangle
+  (`"zones": [{"key": "w", "x1": ..., "y1": ..., "x2": ..., "y2": ...}]`).
+  Holding the key holds a contact at the centre of the zone, which is how a
+  virtual stick or a scroll strip is built from a keyboard.
+
+### Gamepads
+
+`ui/input/GamepadMapper` reads `/dev/input/js*` directly, so no SDL or evdev
+dependency is added. Three profiles cover the usual cases:
+
+| Profile | Buttons | Sticks |
+| --- | --- | --- |
+| `ouya` (default) | face/shoulder/d-pad map to qcodes | right stick drives a virtual touch pad |
+| `classic-touch` | untouched | left stick drags the screen |
+| `racing-tilt` | untouched | left stick feeds the tilt sensor |
+
+The tilt profile goes through a filter in `SensorBridge`: a stick steps in
+discrete jumps, and a game reading the accelerometer sees that as shaking, so
+the value is smoothed before it is written to the sensor pipe.
+
+```sh
+bouya --profile racing-tilt --joystick /dev/input/js0
+bouya --no-gamepad            # leave the pad to another program
+```
+
 ### Building the Qt front-end
 
 ```sh
@@ -98,6 +151,8 @@ cmake --build ui/build -j"$(nproc)"
 
 The result is `ui/build/bouya`. It needs Qt 6 (`qt6-base-dev`,
 `qt6-base-dev-tools`, `qt6-qpa-plugins`, `libgl1-mesa-dev` on Debian/Ubuntu).
+`zlib1g-dev` is optional: it lets the front-end read the package name out of an
+APK itself, and without it `aapt2`/`aapt` from the Android SDK is used instead.
 
 The window mirrors the guest framebuffer by polling QMP `screendump` at the
 display refresh rate, so the core must be able to export its scanout: a

@@ -46,6 +46,32 @@ struct KeyTap
 };
 
 /**
+ * A rectangular touch zone bound to a key.
+ *
+ * A tap fires once at a fixed point, which is fine for a button but wrong for
+ * a virtual stick or a scroll strip: those need a contact that stays down for
+ * as long as the key is held, at the centre of the zone.  Zones cover that.
+ */
+struct KeyZone
+{
+    QString key;        ///< QEMU qcode that activates the zone.
+    int x1 = 0x2000;    ///< Top-left corner, 0..0x7fff.
+    int y1 = 0x2000;
+    int x2 = 0x6000;    ///< Bottom-right corner, 0..0x7fff.
+    int y2 = 0x6000;
+    QString label;      ///< Optional label drawn on the overlay.
+
+    int centerX() const { return (x1 + x2) / 2; }
+    int centerY() const { return (y1 + y2) / 2; }
+
+    bool operator==(const KeyZone &other) const
+    {
+        return key == other.key && x1 == other.x1 && y1 == other.y1
+               && x2 == other.x2 && y2 == other.y2 && label == other.label;
+    }
+};
+
+/**
  * Virtual D-pad driven by four keys.  Holding a key drags a synthetic touch
  * from the stick origin towards the matching edge, which is how touch games
  * expect movement input.
@@ -97,6 +123,7 @@ public:
     QString name;           ///< Human readable profile name.
     QString packageName;    ///< Target Android package (optional).
     QList<KeyTap> taps;
+    QList<KeyZone> zones;
     KeyDpad dpad;
     KeyCrosshair crosshair;
 
@@ -137,8 +164,8 @@ public:
     bool operator==(const Keymap &other) const
     {
         return name == other.name && packageName == other.packageName
-               && taps == other.taps && dpad == other.dpad
-               && crosshair == other.crosshair;
+               && taps == other.taps && zones == other.zones
+               && dpad == other.dpad && crosshair == other.crosshair;
     }
 };
 

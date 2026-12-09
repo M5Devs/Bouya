@@ -87,6 +87,11 @@ set(BOUYA_SOURCES
     ui/ViewportWidget.cpp
     audio/AudioOutput.cpp
     input/SensorBridge.cpp
+    input/TouchSwipe.cpp
+    input/GamepadMapper.cpp
+    app/LaunchOptions.cpp
+    app/ApkManifest.cpp
+    app/LaunchSequence.cpp
     main.cpp
 )
 
@@ -110,6 +115,11 @@ set(BOUYA_HEADERS
     ui/ViewportWidget.h
     audio/AudioOutput.h
     input/SensorBridge.h
+    input/TouchSwipe.h
+    input/GamepadMapper.h
+    app/LaunchOptions.h
+    app/ApkManifest.h
+    app/LaunchSequence.h
 )
 
 set(BOUYA_FORMS
@@ -146,6 +156,19 @@ add_custom_command(TARGET bouya POST_BUILD
         "${CMAKE_CURRENT_SOURCE_DIR}/profiles"
         "$<TARGET_FILE_DIR:bouya>/profiles"
     COMMENT "Copying keymapper profiles")
+
+# ---------------------------------------------------------------------------
+# zlib reads the deflated AndroidManifest.xml inside an APK.  It is optional:
+# without it the package name falls back to aapt, and --package still works.
+# ---------------------------------------------------------------------------
+find_package(ZLIB QUIET)
+if(ZLIB_FOUND)
+    target_link_libraries(bouya PRIVATE ZLIB::ZLIB)
+    target_compile_definitions(bouya PRIVATE BOUYA_HAVE_ZLIB)
+    message(STATUS "Bouya UI: zlib found, APK manifests are read directly")
+else()
+    message(STATUS "Bouya UI: zlib missing, APK package names come from aapt or --package")
+endif()
 
 # ---------------------------------------------------------------------------
 # Link against the selected Qt major version.
