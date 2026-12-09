@@ -87,6 +87,7 @@ add_executable(test_task_e
     ${CMAKE_SOURCE_DIR}/tools/ToolRunner.cpp
     ${CMAKE_SOURCE_DIR}/tools/AdbClient.cpp
     ${CMAKE_SOURCE_DIR}/ui/DropHelper.cpp
+    ${CMAKE_SOURCE_DIR}/ui/GlViewport.cpp
     ${CMAKE_SOURCE_DIR}/ui/ViewportWidget.cpp
     ${CMAKE_SOURCE_DIR}/ui/SharedFolderDialog.cpp
     ${CMAKE_SOURCE_DIR}/ui/KeymapperDialog.cpp
@@ -100,32 +101,55 @@ target_include_directories(test_task_e PRIVATE
     ${CMAKE_SOURCE_DIR}
 )
 
+# Frame presentation: QMP screendump, viewport pacing and the GL presenter.
+add_executable(test_display
+    test_display.cpp
+    ${CMAKE_SOURCE_DIR}/core_bridge/QmpClient.cpp
+    ${CMAKE_SOURCE_DIR}/ui/GlViewport.cpp
+    ${CMAKE_SOURCE_DIR}/ui/ViewportWidget.cpp
+    ${CMAKE_SOURCE_DIR}/keymapper/Keymap.cpp
+    ${CMAKE_SOURCE_DIR}/keymapper/KeymapperEngine.cpp
+    ${CMAKE_SOURCE_DIR}/keymapper/KeymapperOverlay.cpp
+)
+
+target_include_directories(test_display PRIVATE
+    ${CMAKE_SOURCE_DIR}
+)
+
 if(BOUYA_QT_VERSION EQUAL 6)
     target_link_libraries(test_emulator_runner PRIVATE
         Qt6::Core Qt6::Network Qt6::Test)
     target_link_libraries(test_qmp_client PRIVATE
         Qt6::Core Qt6::Network Qt6::Test)
+    # Qt6::Gui is needed to decode the screendump frame the integration test
+    # captures through QMP.
     target_link_libraries(test_core_integration PRIVATE
-        Qt6::Core Qt6::Network Qt6::Test)
+        Qt6::Core Qt6::Gui Qt6::Network Qt6::Test)
     target_link_libraries(test_provisioning PRIVATE
         Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     target_link_libraries(test_keymapper PRIVATE
         Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
     target_link_libraries(test_task_e PRIVATE
-        Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+        Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test
+        Qt6::OpenGL Qt6::OpenGLWidgets)
+    target_link_libraries(test_display PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test
+        Qt6::OpenGL Qt6::OpenGLWidgets)
 else()
     target_link_libraries(test_emulator_runner PRIVATE
         Qt5::Core Qt5::Network Qt5::Test)
     target_link_libraries(test_qmp_client PRIVATE
         Qt5::Core Qt5::Network Qt5::Test)
     target_link_libraries(test_core_integration PRIVATE
-        Qt5::Core Qt5::Network Qt5::Test)
+        Qt5::Core Qt5::Gui Qt5::Network Qt5::Test)
     target_link_libraries(test_provisioning PRIVATE
         Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Test)
     target_link_libraries(test_keymapper PRIVATE
         Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test)
     target_link_libraries(test_task_e PRIVATE
-        Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test)
+        Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test Qt5::OpenGL)
+    target_link_libraries(test_display PRIVATE
+        Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test Qt5::OpenGL)
 endif()
 
 add_test(NAME emulator_runner COMMAND test_emulator_runner)
@@ -140,6 +164,15 @@ set_tests_properties(keymapper PROPERTIES
 
 add_test(NAME task_e COMMAND test_task_e)
 set_tests_properties(task_e PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 120
+)
+
+# Presentation tests also need a QApplication; the GPU path is exercised only
+# when the platform plugin can provide a context, so the suite is meaningful
+# offscreen too.
+add_test(NAME display COMMAND test_display)
+set_tests_properties(display PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 120
 )

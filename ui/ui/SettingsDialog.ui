@@ -220,6 +220,19 @@
        </widget>
       </item>
       <item>
+       <widget class="QCheckBox" name="glCheckBox">
+        <property name="text">
+         <string>3D acceleration (virgl, virtio-gpu-gl-pci)</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+        <property name="objectName">
+         <string>deviceCheckBox</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QCheckBox" name="soundCheckBox">
         <property name="text">
          <string>VirtIO Sound (virtio-sound-pci)</string>

@@ -250,9 +250,11 @@ void QmpClient::processReply(const QJsonObject &obj)
     if (obj.contains(kKeyError)) {
         const QJsonObject err = obj.value(QString::fromLatin1(kKeyError)).toObject();
         const QString desc = err.value(QStringLiteral("desc")).toString();
-        emit errorOccurred(desc.isEmpty()
-                               ? tr("QMP command failed")
-                               : desc);
+        const QString message = desc.isEmpty() ? tr("QMP command failed") : desc;
+        // Both signals are emitted: commandRejected carries the id so polling
+        // callers can filter, errorOccurred keeps the historical behaviour.
+        emit commandRejected(id, message);
+        emit errorOccurred(message);
         return;
     }
 
@@ -337,6 +339,18 @@ int QmpClient::reset()
 int QmpClient::systemPowerdown()
 {
     return sendCommand(QStringLiteral("system_powerdown"));
+}
+
+int QmpClient::screendump(const QString &filename, const QString &format)
+{
+    if (filename.isEmpty())
+        return -1;
+
+    QJsonObject args;
+    args[QStringLiteral("filename")] = filename;
+    if (!format.isEmpty())
+        args[QStringLiteral("format")] = format;
+    return sendCommand(QStringLiteral("screendump"), args);
 }
 
 int QmpClient::sendKey(const QString &qcode, bool down)

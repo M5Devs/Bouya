@@ -39,9 +39,11 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 # ---------------------------------------------------------------------------
 # Qt discovery: prefer Qt6, fall back to Qt5.
 # ---------------------------------------------------------------------------
-find_package(Qt6 QUIET COMPONENTS Core Gui Widgets Network)
+# OpenGL/OpenGLWidgets back the accelerated viewport; they are part of
+# qt6-base-dev and qtbase5-dev, so requiring them costs nothing.
+find_package(Qt6 QUIET COMPONENTS Core Gui Widgets Network OpenGL OpenGLWidgets)
 if(NOT Qt6_FOUND)
-    find_package(Qt5 5.15 QUIET COMPONENTS Core Gui Widgets Network)
+    find_package(Qt5 5.15 QUIET COMPONENTS Core Gui Widgets Network OpenGL)
 endif()
 
 if(Qt6_FOUND)
@@ -73,6 +75,7 @@ set(BOUYA_SOURCES
     ui/SharedFolderDialog.cpp
     ui/KeymapperDialog.cpp
     ui/DropHelper.cpp
+    ui/GlViewport.cpp
     ui/ViewportWidget.cpp
     main.cpp
 )
@@ -92,6 +95,7 @@ set(BOUYA_HEADERS
     ui/SharedFolderDialog.h
     ui/KeymapperDialog.h
     ui/DropHelper.h
+    ui/GlViewport.h
     ui/ViewportWidget.h
 )
 
@@ -131,10 +135,11 @@ add_custom_command(TARGET bouya POST_BUILD
 # ---------------------------------------------------------------------------
 if(BOUYA_QT_VERSION EQUAL 6)
     target_link_libraries(bouya PRIVATE
-        Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
+        Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network
+        Qt6::OpenGL Qt6::OpenGLWidgets)
 else()
     target_link_libraries(bouya PRIVATE
-        Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network)
+        Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::OpenGL)
 endif()
 
 # ---------------------------------------------------------------------------

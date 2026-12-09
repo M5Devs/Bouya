@@ -27,6 +27,17 @@ if config_all_devices.has_key('CONFIG_VIRTIO_GPU')
     virtio_gpu_ss.add(files('virtio-gpu-udmabuf-stubs.c'))
   endif
   hw_display_modules += {'virtio-gpu': virtio_gpu_ss}
+
+  # Host GPU acceleration.  Both the OpenGL display path and virglrenderer
+  # have to be present, otherwise virtio-gpu-gl-pci cannot realize and the
+  # core silently falls back to the software virtio-gpu-pci device.
+  if virgl.found() and opengl.found()
+    virtio_gpu_gl_ss = ss.source_set()
+    virtio_gpu_gl_ss.add(when: ['CONFIG_VIRTIO_GPU', virgl, opengl],
+                         if_true: [files('virtio-gpu-gl.c', 'virtio-gpu-virgl.c'),
+                                   pixman, virgl])
+    hw_display_modules += {'virtio-gpu-gl': virtio_gpu_gl_ss}
+  endif
 endif
 
 if config_all_devices.has_key('CONFIG_VIRTIO_PCI')
@@ -34,6 +45,14 @@ if config_all_devices.has_key('CONFIG_VIRTIO_PCI')
   virtio_gpu_pci_ss.add(when: ['CONFIG_VIRTIO_GPU', 'CONFIG_VIRTIO_PCI'],
                         if_true: [files('virtio-gpu-pci.c'), pixman])
   hw_display_modules += {'virtio-gpu-pci': virtio_gpu_pci_ss}
+
+  if virgl.found() and opengl.found()
+    virtio_gpu_pci_gl_ss = ss.source_set()
+    virtio_gpu_pci_gl_ss.add(when: ['CONFIG_VIRTIO_GPU', 'CONFIG_VIRTIO_PCI',
+                                    virgl, opengl],
+                             if_true: [files('virtio-gpu-pci-gl.c'), pixman])
+    hw_display_modules += {'virtio-gpu-pci-gl': virtio_gpu_pci_gl_ss}
+  endif
 endif
 
 if config_all_devices.has_key('CONFIG_VIRTIO_VGA')

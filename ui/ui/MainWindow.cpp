@@ -34,12 +34,14 @@
 #include "tools/AdbClient.h"
 
 #include <QCloseEvent>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMessageBox>
@@ -59,6 +61,15 @@ namespace {
 
 constexpr int kAdbPort = 5555;
 constexpr int kAdbPollIntervalMs = 3000;
+
+/**
+ * Guest framebuffer mirroring.  The core writes one screenshot per request and
+ * QMP round trips are serialised, so 30 Hz keeps latency low without flooding
+ * the socket; the viewport drops any frame that misses its display slot.
+ */
+constexpr int kFrameIntervalMs = 33;
+/** Consecutive capture failures before mirroring is given up. */
+constexpr int kMaxFrameFailures = 3;
 
 /** X11 key codes for the Android volume rocker. */
 constexpr char kKeyVolumeUp[] = "volumeup";
@@ -292,6 +303,10 @@ MainWindow::MainWindow(QWidget *parent)
     m_adbTimer->setInterval(kAdbPollIntervalMs);
     connect(m_adbTimer, &QTimer::timeout, this, &MainWindow::pollAdbStatus);
 
+    m_displayTimer = new QTimer(this);
+    m_displayTimer->setInterval(kFrameIntervalMs);
+    connect(m_displayTimer, &QTimer::timeout, this, &MainWindow::requestFrame);
+
     setupTheme();
     setupConnections();
 
@@ -301,6 +316,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_config.cpuCores = settings.value(QStringLiteral("emulator/cpuCores"), m_config.cpuCores).toInt();
     m_config.diskImage = settings.value(QStringLiteral("emulator/diskImage")).toString();
     m_config.enableGpu = settings.value(QStringLiteral("emulator/enableGpu"), true).toBool();
+    m_config.enableGl = settings.value(QStringLiteral("emulator/enableGl"), true).toBool();
     m_config.enableSound = settings.value(QStringLiteral("emulator/enableSound"), true).toBool();
     m_config.enableNetwork = settings.value(QStringLiteral("emulator/enableNetwork"), true).toBool();
     m_config.enableTablet = settings.value(QStringLiteral("emulator/enableTablet"), true).toBool();
@@ -432,9 +448,22 @@ void MainWindow::setupConnections()
             this, &MainWindow::onQmpConnected);
     connect(m_qmp, &QmpClient::errorOccurred,
             this, &MainWindow::onQmpError);
+    connect(m_qmp, &QmpClient::replyReceived,
+            this, &MainWindow::onQmpReply);
+    connect(m_qmp, &QmpClient::commandRejected,
+            this, &MainWindow::onQmpCommandRejected);
     connect(m_qmp, &QmpClient::disconnected, this, [this]() {
         appendLog(tr("QMP disconnected."));
     });
+
+    if (m_viewport) {
+        connect(m_viewport, &ViewportWidget::presentationReady, this,
+                [this](bool accelerated) {
+                    appendLog(accelerated
+                                  ? tr("Display: GPU-accelerated presentation.")
+                                  : tr("Display: software presentation."));
+                });
+    }
 }
 
 void MainWindow::onPowerClicked()
@@ -542,6 +571,7 @@ void MainWindow::onSettingsClicked()
     settings.setValue(QStringLiteral("emulator/cpuCores"), m_config.cpuCores);
     settings.setValue(QStringLiteral("emulator/diskImage"), m_config.diskImage);
     settings.setValue(QStringLiteral("emulator/enableGpu"), m_config.enableGpu);
+    settings.setValue(QStringLiteral("emulator/enableGl"), m_config.enableGl);
     settings.setValue(QStringLiteral("emulator/enableSound"), m_config.enableSound);
     settings.setValue(QStringLiteral("emulator/enableNetwork"), m_config.enableNetwork);
     settings.setValue(QStringLiteral("emulator/enableTablet"), m_config.enableTablet);
@@ -965,6 +995,7 @@ void MainWindow::onRunnerStateChanged(EmulatorRunner::State state)
         break;
     case EmulatorRunner::State::Stopped:
         setStatusMessage(tr("Idle"));
+        stopDisplayCapture();
         if (m_viewport) {
             m_viewport->clearFrame();
             m_viewport->setPlaceholderText(
@@ -990,6 +1021,7 @@ void MainWindow::onQmpConnected()
 {
     appendLog(tr("QMP connected."));
     setStatusMessage(tr("Running (QMP connected)"));
+    startDisplayCapture();
 }
 
 void MainWindow::onQmpError(const QString &message)
@@ -1028,6 +1060,104 @@ void MainWindow::connectQmp()
 void MainWindow::disconnectQmp()
 {
     m_qmp->disconnectFromServer();
+    stopDisplayCapture();
+}
+
+void MainWindow::startDisplayCapture()
+{
+    if (!m_viewport)
+        return;
+
+    if (m_framePath.isEmpty()) {
+        const QString dir =
+            QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+        m_framePath = QDir(dir).filePath(
+            QStringLiteral("bouya-frame-%1.ppm")
+                .arg(QCoreApplication::applicationPid()));
+    }
+
+    m_frameFailures = 0;
+    m_framePending = false;
+    m_frameRequestId = -1;
+    if (!m_displayTimer->isActive())
+        m_displayTimer->start();
+}
+
+void MainWindow::stopDisplayCapture()
+{
+    if (m_displayTimer)
+        m_displayTimer->stop();
+    m_framePending = false;
+    m_frameRequestId = -1;
+    if (!m_framePath.isEmpty())
+        QFile::remove(m_framePath);
+}
+
+void MainWindow::requestFrame()
+{
+    // One outstanding request at a time: screendump is synchronous inside the
+    // core, and queueing them would stall the guest's main loop.
+    if (!m_qmp->isReady() || m_framePending || m_framePath.isEmpty())
+        return;
+
+    m_frameRequestId = m_qmp->screendump(m_framePath);
+    m_framePending = m_frameRequestId >= 0;
+}
+
+void MainWindow::onQmpReply(int id, const QJsonValue &result)
+{
+    Q_UNUSED(result)
+
+    if (id != m_frameRequestId)
+        return;
+
+    m_frameRequestId = -1;
+    m_framePending = false;
+
+    QImage frame(m_framePath);
+    QFile::remove(m_framePath);
+
+    if (frame.isNull()) {
+        noteFrameFailure();
+        return;
+    }
+
+    m_frameFailures = 0;
+    if (++m_framesCaptured == 1)
+        appendLog(tr("Display: mirroring the guest framebuffer."));
+    if (m_viewport)
+        m_viewport->setFrameImage(frame);
+}
+
+void MainWindow::onQmpCommandRejected(int id, const QString &message)
+{
+    Q_UNUSED(message)
+
+    // Only the polling loop is filtered here: a rejection is a normal outcome
+    // on cores that cannot read back their scanout, so it is counted, not
+    // logged.  Every other command is reported by onQmpError().
+    if (id != m_frameRequestId)
+        return;
+
+    m_frameRequestId = -1;
+    m_framePending = false;
+    noteFrameFailure();
+}
+
+void MainWindow::noteFrameFailure()
+{
+    if (++m_frameFailures < kMaxFrameFailures)
+        return;
+
+    stopDisplayCapture();
+    if (m_viewport)
+        m_viewport->setPlaceholderText(
+            tr("Guest display is not mirrorable\n\n"
+               "The core is using an accelerated (virgl) scanout that cannot "
+               "be read back.  Disable 3D acceleration in Settings to mirror "
+               "the screen here."));
+    appendLog(tr("Frame mirroring disabled: the core cannot export its "
+                 "scanout."));
 }
 
 void MainWindow::setOrientation(Orientation orientation)
@@ -1124,9 +1254,15 @@ void MainWindow::showToast(const QString &message)
 
 void MainWindow::keyPressEvent(QKeyEvent *event)
 {
-    // F11 toggles fullscreen regardless of the keymapper.
+    // F11 toggles fullscreen regardless of the keymapper; Escape leaves it.
     if (event->key() == Qt::Key_F11) {
         ui->fullscreenButton->toggle();
+        event->accept();
+        return;
+    }
+
+    if (event->key() == Qt::Key_Escape && isFullScreen()) {
+        ui->fullscreenButton->setChecked(false);
         event->accept();
         return;
     }
@@ -1153,6 +1289,28 @@ void MainWindow::keyReleaseEvent(QKeyEvent *event)
     }
 
     QMainWindow::keyReleaseEvent(event);
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+
+    if (event->type() != QEvent::WindowStateChange)
+        return;
+
+    // The window manager can leave fullscreen on its own (Alt+Tab, a WM
+    // shortcut); keep the toggle, sidebar and status bar in step.
+    const bool fullscreen = isFullScreen();
+    if (ui->fullscreenButton->isChecked() != fullscreen)
+        ui->fullscreenButton->setChecked(fullscreen);
+
+    // Fullscreen means the guest picture and nothing else: no sidebar, no
+    // status line and no viewport padding.
+    ui->sidebar->setVisible(!fullscreen);
+    ui->statusBarLabel->setVisible(!fullscreen);
+    statusBar()->setVisible(!fullscreen);
+    ui->viewportLayout->setContentsMargins(fullscreen ? 0 : 24, fullscreen ? 0 : 24,
+                                          fullscreen ? 0 : 24, fullscreen ? 0 : 16);
 }
 
 void MainWindow::appendLog(const QString &line)

@@ -7,14 +7,11 @@ Repo: `https://github.com/M5Devs/Bouya.git` — cross-platform OUYA / classic
 Qt 6 front-end that builds `bouya`.
 
 ## Build (verified on Debian 13, 4 cores)
-From `core/build`:
+Core (the flags now live in `.github/scripts/configure-core.sh`, which turns
+OpenGL/virgl on when `pkg-config` finds epoxy + virglrenderer):
 ```
-../configure --target-list=x86_64-softmmu --enable-virtfs --enable-slirp \
-  --disable-docs --disable-guest-agent --disable-tools --disable-sdl \
-  --disable-gtk --disable-vnc --disable-opengl --disable-spice --disable-curl \
-  --disable-libssh --disable-usb-redir --disable-libusb --disable-brlapi \
-  --disable-curses --disable-capstone --disable-numa --disable-replication
-ninja -j4      # -> build/bouya-core (~76 MB)
+.github/scripts/configure-core.sh core core/build   # or BOUYA_ENABLE_VIRGL=0
+ninja -C core/build -j4                             # -> core/build/bouya-core (~77 MB)
 ```
 UI: `cmake -S ui -B ui/build -G Ninja -DCMAKE_BUILD_TYPE=Release &&
 cmake --build ui/build -j4` -> `ui/build/bouya`.
@@ -88,6 +85,27 @@ Qt 6.8.2. `/usr/local/bin/python3` has **no pytest**; use `/usr/bin/python3`.
   `upstream-vaplayer` = the VAPlayer source.
 - `git config` user: `openhands` / `openhands@all-hands.dev`.
 
+## Display pipeline (Milestone 2)
+- Frame path: core -> QMP `screendump` (PPM) -> QImage -> GL texture. One
+  request in flight at a time, polled at the refresh rate; the viewport keeps
+  only the newest frame (`presentedFrameCount` / `droppedFrameCount`).
+- `screendump` works on `virtio-gpu-pci`, fails on a virgl scanout: after 3
+  failures mirroring stops with a hint to disable 3D acceleration.
+- virgl guests need `-display egl-headless`; this container has no DRM render
+  node, so the runner catches the "OpenGL"/"egl" error, sets
+  `m_softwareGpuOnly` and relaunches once with `virtio-gpu-pci`
+  (`m_stopRequested` blocks that retry after a user shutdown).
+- `QOpenGLWidget` gets its context only when shown, and a dead-context widget
+  paints over its parent: `GlViewport::isSupported()` probes
+  QOpenGLContext+QOffscreenSurface first; connect `readinessChanged` *before*
+  `show()` or initializeGL's signal is missed.
+- `Qt::UniqueConnection` is invalid on functor connects (Qt warns, drops it).
+- Shaders are GLSL 110; a shader failure leaves `isReady()` false and the
+  QPainter path takes over.
+- F11 toggles fullscreen (Esc leaves); `changeEvent()` hides sidebar, status
+  label and viewport margins. Without a WM, X11 keeps the old geometry — test
+  under `openbox` when the resize matters.
+
 ## Qt UI (`ui/`)
 - Qt6 (6.8.2) is installed. `ui/` owns the `Bouya` CMake project; it is **not**
   wired into the core build. `CMAKE_AUTOUIC_SEARCH_PATHS` is set to `ui/` so
@@ -108,7 +126,10 @@ Qt 6.8.2. `/usr/local/bin/python3` has **no pytest**; use `/usr/bin/python3`.
   property**: it shadows the caller's env and breaks the CI artifact handoff.
 - GUI render check: run under `Xvfb :N -screen 0 1280x800x24` with
   `QT_QPA_PLATFORM=xcb` (NOT `offscreen`, which renders nothing) and capture
-  with `import -window root`.
+  with `import -window root`. Add `LIBGL_ALWAYS_SOFTWARE=1` so Mesa gives the
+  QOpenGLWidget an llvmpipe context. `xdotool search --name Bouya` also matches
+  the "Qt Selection Owner" window: pick the id whose geometry is the real
+  window, or just screenshot the root window.
 - Segfault class to avoid: creating a per-poll `QTcpSocket` and capturing the
   raw pointer in a `QTimer::singleShot` while also `deleteLater()`-ing it. Use
   one persistent member socket instead.

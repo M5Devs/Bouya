@@ -42,6 +42,13 @@ struct EmulatorConfig
     QStringList extraArguments;     ///< Passed through verbatim.
 
     bool enableGpu = true;          ///< virtio-gpu-pci
+    /**
+     * Prefer the virgl-backed ``virtio-gpu-gl-pci`` device, which gives the
+     * guest host GPU acceleration for OpenGL ES.  Ignored when the core was
+     * built without virglrenderer, or after a launch proved the host cannot
+     * create a GL context (the runner then falls back to ``virtio-gpu-pci``).
+     */
+    bool enableGl = true;
     bool enableSound = true;        ///< virtio-sound-pci
     bool enableNetwork = true;      ///< virtio-net-pci
     bool enableTablet = true;       ///< virtio-tablet-pci
@@ -126,6 +133,12 @@ public:
     QString accelerationBackend() const;
 
     /**
+     * True once a virgl launch has failed and the runner switched to the
+     * software ``virtio-gpu-pci`` device for this session.
+     */
+    bool softwareGpuFallbackActive() const { return m_softwareGpuOnly; }
+
+    /**
      * True when the core advertises the user-mode ("slirp") network backend,
      * which is required for host port forwarding.  Probed lazily on first use
      * and cached.
@@ -192,6 +205,16 @@ private:
 
     mutable bool m_devicesProbed = false;
     mutable QStringList m_availableDevices;
+
+    /**
+     * Set when a virgl launch failed because the host has no usable GL
+     * context.  The next start() uses the software GPU device instead.
+     */
+    bool m_softwareGpuOnly = false;
+    /** True while an explicit stop()/kill() is in flight. */
+    bool m_stopRequested = false;
+    /** Recent core output, scanned for the GL failure that triggers fallback. */
+    QString m_startupOutput;
 };
 
 #endif // BOUYA_EMULATORRUNNER_H

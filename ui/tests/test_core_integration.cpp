@@ -25,6 +25,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QImage>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -45,8 +47,13 @@ private slots:
     void controlCommandsAreAccepted();
     void coreAdvertisesVirtio9p();
     void sharedFolderDeviceIsInstantiated();
+    void screendumpProducesReadableFrame();
+    void virglDeviceRequiresGlDisplayBackend();
 
 private:
+    /** Run the core once with *args* and return its combined output. */
+    QByteArray probeCore(const QStringList &args, int *exitCode = nullptr);
+
     QString m_corePath;
 };
 
@@ -75,6 +82,20 @@ void TestCoreIntegration::initTestCase()
     QVERIFY2(QFileInfo(m_corePath).isExecutable(),
              qPrintable(QStringLiteral("bouya-core is not executable: %1")
                             .arg(m_corePath)));
+}
+
+QByteArray TestCoreIntegration::probeCore(const QStringList &args, int *exitCode)
+{
+    QProcess process;
+    process.setProcessChannelMode(QProcess::MergedChannels);
+    process.start(m_corePath, args);
+    if (!process.waitForStarted(10000))
+        return QByteArray();
+    // The probes below exit on their own; the timeout only guards a hang.
+    process.waitForFinished(15000);
+    if (exitCode)
+        *exitCode = process.exitCode();
+    return process.readAll();
 }
 
 void TestCoreIntegration::handshakeAndStatusRoundTrip()
@@ -242,3 +263,80 @@ void TestCoreIntegration::sharedFolderDeviceIsInstantiated()
 
 QTEST_MAIN(TestCoreIntegration)
 #include "test_core_integration.moc"
+
+void TestCoreIntegration::screendumpProducesReadableFrame()
+{
+    // Mirrors the UI's capture path exactly: poll QMP for a PPM screendump and
+    // load it back as a QImage.  A failure here means the window would stay
+    // blank even though the guest is running.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString framePath = dir.filePath(QStringLiteral("frame.ppm"));
+
+    EmulatorConfig config;
+    config.headless = true;
+    config.enableSound = false;
+    config.enableNetwork = false;
+    config.enableTablet = false;
+    config.enableGpu = true;
+    // Force the software scanout: a virgl scanout is a texture that the core
+    // cannot read back, which is why the UI falls back in that mode.
+    config.enableGl = false;
+    config.emulatorPath = m_corePath;
+
+    EmulatorRunner runner;
+    runner.setConfig(config);
+    QVERIFY(runner.start());
+    QTRY_VERIFY_WITH_TIMEOUT(runner.isRunning(), 10000);
+
+    QmpClient client;
+    const QString endpoint = runner.qmpEndpoint();
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(endpoint), 10000);
+    client.connectToServer(endpoint);
+    QTRY_VERIFY_WITH_TIMEOUT(client.isReady(), 15000);
+
+    QSignalSpy replySpy(&client, &QmpClient::replyReceived);
+    QSignalSpy rejectedSpy(&client, &QmpClient::commandRejected);
+    QVERIFY(client.screendump(framePath) > 0);
+
+    QTRY_VERIFY_WITH_TIMEOUT(replySpy.count() + rejectedSpy.count() >= 1,
+                             15000);
+    QCOMPARE(rejectedSpy.count(), 0);
+    QVERIFY2(QFileInfo::exists(framePath),
+             "the core reported a screendump but wrote no file");
+
+    const QImage frame(framePath);
+    QVERIFY2(!frame.isNull(), "the screendump is not a readable image");
+    QVERIFY(frame.width() > 0);
+    QVERIFY(frame.height() > 0);
+
+    client.disconnectFromServer();
+    runner.stop(5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.isRunning(), 10000);
+}
+
+void TestCoreIntegration::virglDeviceRequiresGlDisplayBackend()
+{
+    const QByteArray devices =
+        probeCore({ QStringLiteral("-device"), QStringLiteral("help") });
+    if (!devices.contains("virtio-gpu-gl-pci"))
+        QSKIP("this core was built without virglrenderer");
+
+    // With virgl compiled in, the device exists but must refuse to realize
+    // without a GL-capable display backend.  That error is what the UI keys
+    // its automatic software fallback on.
+    int exitCode = 0;
+    const QByteArray output = probeCore(
+        { QStringLiteral("-M"), QStringLiteral("q35"),
+          QStringLiteral("-accel"), QStringLiteral("tcg"),
+          QStringLiteral("-m"), QStringLiteral("128"),
+          QStringLiteral("-display"), QStringLiteral("none"),
+          QStringLiteral("-device"), QStringLiteral("virtio-gpu-gl-pci"),
+          QStringLiteral("-serial"), QStringLiteral("none") },
+        &exitCode);
+
+    QVERIFY2(exitCode != 0, "the GL device started without a GL backend");
+    QVERIFY2(output.contains("OpenGL"),
+             qPrintable(QStringLiteral("unexpected output: %1")
+                            .arg(QString::fromLocal8Bit(output))));
+}

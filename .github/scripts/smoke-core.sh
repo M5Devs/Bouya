@@ -33,22 +33,33 @@ trap cleanup EXIT INT TERM
 
 # -serial none keeps the guest quiet; TCG is used because hosted runners have
 # no /dev/kvm.  The user-mode netdev is added so a build without libslirp fails
-# here rather than in the field, where ADB forwarding silently degrades.
+# here rather than in the field, where ADB forwarding silently degrades.  The
+# GPU device is required because the front-end mirrors its scanout.
 "$core" \
     -M q35 -accel tcg -smp 1 -m 128 \
     -display none -no-reboot -serial none \
+    -device virtio-gpu-pci \
     -netdev user,id=n0,hostfwd=tcp::5555-:5555 \
     -device virtio-net-pci,netdev=n0 \
     -qmp "unix:$sock,server=on,wait=off" \
     >"$log" 2>&1 &
 pid=$!
 
+# The accelerated device is optional at build time, so report it instead of
+# requiring it; the front-end picks it up at runtime when it is present.
+if "$core" -device help 2>/dev/null | grep -q virtio-gpu-gl-pci; then
+    echo "smoke-core: virgl device virtio-gpu-gl-pci is available"
+else
+    echo "smoke-core: core built without virgl; software virtio-gpu-pci only"
+fi
+
 # The socket appears once the machine is built; the handshake then has to
 # succeed.  Poll rather than sleep a fixed amount so a slow runner still passes.
-python3 - "$sock" <<'PY'
+python3 - "$sock" "$work/frame.ppm" <<'PY'
 import json, os, socket, sys, time
 
 sock_path = sys.argv[1]
+frame_path = sys.argv[2]
 deadline = time.time() + 30
 
 while time.time() < deadline:
@@ -87,6 +98,14 @@ try:
         "arguments": {"command-line": "info usernet"},
     }).encode() + b"\n")
     usernet = read_reply()
+
+    # The front-end mirrors the guest by polling screendump, so a core that
+    # cannot write one would leave the Bouya window blank.
+    conn.sendall(json.dumps({
+        "execute": "screendump",
+        "arguments": {"filename": frame_path},
+    }).encode() + b"\n")
+    shot = read_reply()
 finally:
     conn.close()
 
@@ -95,6 +114,14 @@ if "return" not in reply:
 if "return" not in usernet or "5555" not in usernet["return"]:
     raise SystemExit("smoke-core: user netdev hostfwd missing: %s" % usernet)
 
+if "return" not in shot:
+    raise SystemExit("smoke-core: screendump failed: %s" % shot)
+with open(frame_path, "rb") as handle:
+    magic = handle.read(2)
+if magic != b"P6":
+    raise SystemExit("smoke-core: screendump is not a binary PPM: %r" % magic)
+
 print("smoke-core: ok, status =", reply["return"].get("status"))
 print("smoke-core: user netdev hostfwd 5555 is active")
+print("smoke-core: screendump wrote a valid PPM frame")
 PY

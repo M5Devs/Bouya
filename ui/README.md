@@ -12,7 +12,10 @@ against the emulator itself.
 
 - CMake 3.16 or newer
 - A C++17 compiler
-- Qt 6 (Core, Gui, Widgets, Network) or Qt 5.15 as a fallback
+- Qt 6 (Core, Gui, Widgets, Network, OpenGL, OpenGLWidgets) or Qt 5.15 as a
+  fallback
+- OpenGL/EGL headers (`libgl1-mesa-dev` on Debian/Ubuntu); the frame presenter
+  falls back to `QPainter` when the platform cannot create a context
 - Qt Test (optional) for the test suite
 
 ## Building
@@ -43,7 +46,9 @@ BOUYA_CORE=/path/to/bouya-core ./build/bouya
 | `core_bridge/QmpClient.{h,cpp}` | Asynchronous QMP client (handshake, commands, events) |
 | `process/EmulatorRunner.{h,cpp}` | `QProcess` wrapper that launches and supervises the core |
 | `tools/ToolRunner.{h,cpp}` | Asynchronous runner for the provisioning tools in `../tools` |
-| `ui/MainWindow.{h,cpp,ui}` | Main window: viewport, sidebar, ADB status |
+| `ui/MainWindow.{h,cpp,ui}` | Main window: viewport, sidebar, ADB status, frame polling |
+| `ui/ViewportWidget.{h,cpp}` | Emulator screen: frame pacing, drag & drop, keymapper overlay |
+| `ui/GlViewport.{h,cpp}` | `QOpenGLWidget` that draws guest frames on the GPU |
 | `ui/SettingsDialog.{h,cpp,ui}` | CPU, memory, and device settings |
 | `ui/VFlashDialog.{h,cpp}` | V-Flash: inspect or flash a package into a disk image |
 | `ui/RomManagerDialog.{h,cpp}` | ROM manager: download, prepare, and inject the ARM bridge |
@@ -87,13 +92,42 @@ The window reacts to runner state changes, connecting the QMP client once the
 guest is running and disconnecting it when the process stops. The ADB indicator
 probes the forwarded port rather than shelling out to the `adb` binary.
 
+## Display
+
+The guest screen is mirrored into the window instead of living in a second
+window of its own. While the guest runs, `MainWindow` polls QMP `screendump`
+at the display refresh rate, loading each PPM into a `QImage`. Exactly one
+request is in flight at a time, because the core services `screendump`
+synchronously.
+
+`ViewportWidget` receives those frames and presents the newest one at each
+display slot; a frame that arrives while another is waiting replaces it, so a
+slow host drops frames instead of falling behind. Presentation itself goes
+through `GlViewport`, which uploads the frame as a texture and draws it as an
+aspect-preserving quad with a one-frame swap interval (vsync). If the host
+cannot create an OpenGL context — a container without EGL, an X server without
+GLX — `GlViewport::isSupported()` reports it up front and the viewport paints
+with `QPainter` instead. The log states which path is active:
+
+    [Bouya] Display: GPU-accelerated presentation.
+    [Bouya] Display: software presentation.
+
+Guest 3D acceleration (virgl) and screen mirroring are mutually exclusive: an
+accelerated scanout is a texture the core cannot read back, so mirroring stops
+with a message after three failed captures. Turn off *3D acceleration* in
+Settings to see the picture; the guest then renders with the software
+`virtio-gpu-pci` device.
+
+**F11** toggles fullscreen and **Esc** leaves it; both hide the sidebar, the
+status line and the viewport margins.
+
 ## Testing
 
 ```sh
 cd build && ctest --output-on-failure
 ```
 
-Four suites run:
+Six suites run:
 
 - `emulator_runner` — command-line construction for the configuration matrix.
 - `qmp_client` — the client against an in-process QMP server speaking the real
@@ -104,6 +138,10 @@ Four suites run:
 - `provisioning` — `ToolRunner` and the two provisioning dialogs against the
   real tools: parsing, process execution, and an end-to-end flash of a package
   into an ext4 image. Needs `mke2fs`; skips cleanly without it.
+- `keymapper` — keymap model, engine and overlay.
+- `task_e` — drag & drop, ADB client and dialog behaviour.
+- `display` — `screendump` encoding, frame pacing (`presentedFrameCount` /
+  `droppedFrameCount`), `clearFrame`, and the GL presenter's lifetime.
 
 ## Notes
 

@@ -22,9 +22,21 @@
 #include <QApplication>
 #include <QIcon>
 #include <QStyleFactory>
+#include <QSurfaceFormat>
 
 int main(int argc, char *argv[])
 {
+    // The viewport presents guest frames from a texture.  Asking for a plain
+    // 2.0 compatibility context with a 1-frame swap interval keeps it working
+    // on Mesa, macOS and ANGLE alike, and makes the swap block on vsync so the
+    // UI never renders faster than the display can show.
+    QSurfaceFormat format;
+    format.setRenderableType(QSurfaceFormat::DefaultRenderableType);
+    format.setSwapInterval(1);
+    format.setDepthBufferSize(0);
+    format.setStencilBufferSize(0);
+    QSurfaceFormat::setDefaultFormat(format);
+
     QApplication app(argc, argv);
 
     QApplication::setApplicationName(QStringLiteral("Bouya"));

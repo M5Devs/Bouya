@@ -331,7 +331,18 @@ QStringList EmulatorRunner::buildArguments() const
          << QStringLiteral("-smp") << QString::number(qMax(1, m_config.cpuCores))
          << QStringLiteral("-m") << QString::number(qMax(128, m_config.ramMb));
 
-    if (m_config.headless)
+    // A virgl device only realizes behind a GL-capable display backend.
+    // "egl-headless" provides an offscreen EGL context without opening a
+    // second window, which is what an embedded front-end needs.  When the core
+    // has no virgl support, or a previous launch showed the host cannot create
+    // a GL context, the software device is used instead.
+    const bool glGpu = m_config.enableGpu && m_config.enableGl
+                       && !m_softwareGpuOnly
+                       && supportsDevice(QStringLiteral("virtio-gpu-gl-pci"));
+
+    if (glGpu)
+        args << QStringLiteral("-display") << QStringLiteral("egl-headless");
+    else if (m_config.headless)
         args << QStringLiteral("-display") << QStringLiteral("none");
     else
         args << QStringLiteral("-display") << QStringLiteral("gtk");
@@ -356,7 +367,9 @@ QStringList EmulatorRunner::buildArguments() const
 
     // VirtIO devices.
     if (m_config.enableGpu)
-        args << QStringLiteral("-device") << QStringLiteral("virtio-gpu-pci");
+        args << QStringLiteral("-device")
+             << (glGpu ? QStringLiteral("virtio-gpu-gl-pci")
+                       : QStringLiteral("virtio-gpu-pci"));
     if (m_config.enableSound)
         args << QStringLiteral("-device") << QStringLiteral("virtio-sound-pci,audiodev=snd0");
     if (m_config.enableTablet)
@@ -461,6 +474,7 @@ bool EmulatorRunner::start()
                 this, &EmulatorRunner::onReadyReadStandardError);
     }
 
+    m_stopRequested = false;
     setState(State::Starting);
     emit logLine(tr("Launching: %1 %2")
                      .arg(program, buildArguments().join(QLatin1Char(' '))));
@@ -470,6 +484,8 @@ bool EmulatorRunner::start()
 
 void EmulatorRunner::stop(int gracePeriodMs)
 {
+    // An explicit stop must never be undone by the virgl fallback retry.
+    m_stopRequested = true;
     if (!isRunning()) {
         setState(State::Stopped);
         return;
@@ -489,6 +505,7 @@ void EmulatorRunner::stop(int gracePeriodMs)
 
 void EmulatorRunner::kill()
 {
+    m_stopRequested = true;
     if (isRunning()) {
         setState(State::Stopping);
         m_process->kill();
@@ -497,6 +514,7 @@ void EmulatorRunner::kill()
 
 void EmulatorRunner::onProcessStarted()
 {
+    m_startupOutput.clear();
     setState(State::Running);
     emit started();
 }
@@ -505,6 +523,27 @@ void EmulatorRunner::onProcessFinished(int exitCode, int exitStatus)
 {
     Q_UNUSED(exitStatus)
     emit logLine(tr("Emulator exited with code %1.").arg(exitCode));
+
+    // A virgl launch fails fast on a host without a usable GL context: the
+    // core reports either "The display backend does not have OpenGL support
+    // enabled" (device realize) or an "egl:" initialisation error.  Retry once
+    // with the software GPU so the user still gets a running emulator.
+    const bool glFailure = !m_stopRequested && m_config.enableGl
+        && !m_softwareGpuOnly
+        && (m_startupOutput.contains(QStringLiteral("OpenGL"),
+                                     Qt::CaseInsensitive)
+            || m_startupOutput.contains(QStringLiteral("egl"),
+                                        Qt::CaseInsensitive));
+    if (glFailure && exitCode != 0) {
+        m_softwareGpuOnly = true;
+        emit logLine(tr("VirGL is unavailable on this host; "
+                        "falling back to software virtio-gpu-pci."));
+        setState(State::Stopped);
+        emit stopped();
+        QTimer::singleShot(0, this, [this]() { start(); });
+        return;
+    }
+
     setState(State::Stopped);
     emit stopped();
 }
@@ -539,6 +578,13 @@ void EmulatorRunner::drainChannel(QProcess *process, bool standardError)
     const QString text = QString::fromLocal8Bit(chunk);
     const QStringList lines = text.split(QRegularExpression(QStringLiteral("[\r\n]")),
                                          Qt::SkipEmptyParts);
+
+    // Keep a bounded tail of the output: it is scanned for the GL failure that
+    // triggers the software-GPU retry, and never needed beyond a few kilobytes.
+    m_startupOutput += text;
+    if (m_startupOutput.size() > 8192)
+        m_startupOutput = m_startupOutput.right(8192);
+
     for (const QString &line : lines)
         emit logLine(line);
 }

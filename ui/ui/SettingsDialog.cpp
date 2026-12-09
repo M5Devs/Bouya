@@ -34,6 +34,13 @@ SettingsDialog::SettingsDialog(QWidget *parent)
             this, &SettingsDialog::onAccepted);
     connect(ui->cancelButton, &QPushButton::clicked,
             this, &SettingsDialog::onRejected);
+
+    // 3D acceleration only exists on top of a GPU device.
+    connect(ui->gpuCheckBox, &QCheckBox::toggled, this, [this](bool on) {
+        ui->glCheckBox->setEnabled(on);
+        if (!on)
+            ui->glCheckBox->setChecked(false);
+    });
 }
 
 SettingsDialog::~SettingsDialog()
@@ -55,6 +62,8 @@ void SettingsDialog::setConfig(const EmulatorConfig &config)
     ui->ramSlider->setValue(ram);
 
     ui->gpuCheckBox->setChecked(config.enableGpu);
+    ui->glCheckBox->setChecked(config.enableGpu && config.enableGl);
+    ui->glCheckBox->setEnabled(config.enableGpu);
     ui->soundCheckBox->setChecked(config.enableSound);
     ui->networkCheckBox->setChecked(config.enableNetwork);
     ui->tabletCheckBox->setChecked(config.enableTablet);
@@ -66,6 +75,7 @@ EmulatorConfig SettingsDialog::config() const
     result.cpuCores = ui->cpuCoresSpinBox->value();
     result.ramMb = ui->ramSpinBox->value();
     result.enableGpu = ui->gpuCheckBox->isChecked();
+    result.enableGl = ui->glCheckBox->isChecked();
     result.enableSound = ui->soundCheckBox->isChecked();
     result.enableNetwork = ui->networkCheckBox->isChecked();
     result.enableTablet = ui->tabletCheckBox->isChecked();

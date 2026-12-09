@@ -60,23 +60,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential ninja-build pkg-config python3 python3-venv \
             libglib2.0-dev libpixman-1-dev zlib1g-dev libattr1-dev \
-            libslirp-dev \
+            libslirp-dev libepoxy-dev libvirglrenderer-dev \
             cmake qt6-base-dev qt6-base-dev-tools qt6-qpa-plugins \
-            libgl1-mesa-dev
+            libgl1-mesa-dev libegl1-mesa-dev
 
+      # Ships the release core with virgl, so the released build can hand the
+      # guest a host GPU where the user's driver supports it.
       - name: Configure the core
-        working-directory: core
-        run: |
-          ./configure \
-            --target-list=x86_64-softmmu \
-            --enable-virtfs \
-            --enable-slirp \
-            --disable-docs --disable-guest-agent --disable-tools \
-            --disable-sdl --disable-gtk --disable-vnc --disable-opengl \
-            --disable-spice --disable-curl --disable-libssh \
-            --disable-usb-redir --disable-libusb --disable-brlapi \
-            --disable-curses --disable-capstone --disable-numa \
-            --disable-replication
+        run: .github/scripts/configure-core.sh core core/build
 
       - name: Build the core
         working-directory: core
@@ -126,7 +117,7 @@ jobs:
 
           | Path | Description |
           | --- | --- |
-          | `bin/bouya-core` | Pruned QEMU core, `x86_64-softmmu`, VirtFS + user-mode networking |
+          | `bin/bouya-core` | Pruned QEMU core, `x86_64-softmmu`, VirtFS, user-mode networking, VirGL |
           | `bin/qemu-bundle/` | Firmware and keymaps the core loads at runtime |
           | `bin/bouya` | Qt front end |
           | `bin/profiles/default.json` | Default keymapper profile |
@@ -141,10 +132,13 @@ jobs:
           * Debian/Ubuntu: `qt6-base-dev-tools qt6-qpa-plugins`
           * Fedora: `qt6-qtbase-gui`
 
-          `bouya-core` needs `libglib-2.0`, `libpixman-1`, `zlib` and
-          `libslirp` at runtime. The first three are present on a stock
-          desktop; install `libslirp0` (Debian/Ubuntu) or `libslirp`
-          (Fedora/Arch) for ADB port forwarding.
+          `bouya-core` needs `libglib-2.0`, `libpixman-1`, `zlib`,
+          `libepoxy` and `libvirglrenderer` at runtime. The first three are
+          present on a stock desktop; install `libslirp0` (Debian/Ubuntu) or
+          `libslirp` (Fedora/Arch) for ADB port forwarding, and
+          `libepoxy0`/`libvirglrenderer1` for guest 3D acceleration. Without
+          them, or without a GPU driver that can create a GL context, Bouya
+          falls back to the software `virtio-gpu-pci` device automatically.
 
           ## Verify
 

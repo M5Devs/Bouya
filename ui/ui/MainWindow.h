@@ -20,6 +20,7 @@
 #ifndef BOUYA_MAINWINDOW_H
 #define BOUYA_MAINWINDOW_H
 
+#include <QJsonValue>
 #include <QMainWindow>
 #include <QPointer>
 
@@ -52,6 +53,7 @@ public:
     ~MainWindow() override;
 
 protected:
+    void changeEvent(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void keyReleaseEvent(QKeyEvent *event) override;
@@ -87,6 +89,8 @@ private slots:
 
     void onQmpConnected();
     void onQmpError(const QString &message);
+    void onQmpReply(int id, const QJsonValue &result);
+    void onQmpCommandRejected(int id, const QString &message);
 
     void pollAdbStatus();
 
@@ -98,6 +102,14 @@ private:
     void applyStateToControls();
     void connectQmp();
     void disconnectQmp();
+
+    /** Start/stop mirroring the guest framebuffer into the viewport. */
+    void startDisplayCapture();
+    void stopDisplayCapture();
+    /** Ask the core for one frame; ignored while a request is outstanding. */
+    void requestFrame();
+    /** Count a failed capture and stop polling once it is clearly unsupported. */
+    void noteFrameFailure();
 
     void setOrientation(Orientation orientation);
     void applyOrientation();
@@ -127,6 +139,13 @@ private:
 
     QTimer *m_adbTimer = nullptr;
     QTcpSocket *m_adbProbe = nullptr;
+
+    QTimer *m_displayTimer = nullptr;
+    QString m_framePath;
+    int m_frameRequestId = -1;
+    bool m_framePending = false;
+    int m_frameFailures = 0;
+    quint64 m_framesCaptured = 0;
 
     ViewportWidget *m_viewport = nullptr;
     KeymapperEngine *m_keymapper = nullptr;

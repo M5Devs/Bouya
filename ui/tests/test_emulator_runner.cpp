@@ -126,7 +126,12 @@ private slots:
         runner.setConfig(config);
         const QStringList args = runner.buildArguments();
 
-        QVERIFY(args.contains(QStringLiteral("virtio-gpu-pci")));
+        // An unprobeable core is assumed to ship the accelerated device, and
+        // virgl requires a GL-capable display backend.
+        QVERIFY(args.contains(QStringLiteral("virtio-gpu-gl-pci")));
+        const int displayIndex = args.indexOf(QStringLiteral("-display"));
+        QVERIFY(displayIndex >= 0);
+        QCOMPARE(args.value(displayIndex + 1), QStringLiteral("egl-headless"));
         QVERIFY(args.contains(QStringLiteral("virtio-tablet-pci")));
 
         // The sound device must carry an audiodev reference.
@@ -135,6 +140,112 @@ private slots:
 
         // The NIC must reference its netdev.
         QVERIFY(args.contains(QStringLiteral("virtio-net-pci,netdev=n0")));
+    }
+
+    void glGpuFallsBackToSoftwareWhenCoreLacksIt()
+    {
+        // The stub only advertises virtio-gpu-pci, mimicking a core built
+        // without virglrenderer.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString stub = writeStubEmulator(dir, /*withNineP=*/false);
+        QVERIFY(!stub.isEmpty());
+
+        EmulatorConfig config;
+        config.emulatorPath = stub;
+        config.enableGpu = true;
+        config.enableGl = true;
+
+        EmulatorRunner runner;
+        runner.setConfig(config);
+        const QStringList args = runner.buildArguments();
+
+        QVERIFY(args.contains(QStringLiteral("virtio-gpu-pci")));
+        QVERIFY(!args.contains(QStringLiteral("virtio-gpu-gl-pci")));
+        // Without a virgl device the core keeps its own window off.
+        const int displayIndex = args.indexOf(QStringLiteral("-display"));
+        QVERIFY(displayIndex >= 0);
+        QCOMPARE(args.value(displayIndex + 1), QStringLiteral("none"));
+    }
+
+    void glGpuIsSkippedWhenDisabled()
+    {
+        EmulatorConfig config;
+        config.enableGpu = true;
+        config.enableGl = false;
+
+        EmulatorRunner runner;
+        runner.setConfig(config);
+        const QStringList args = runner.buildArguments();
+
+        QVERIFY(args.contains(QStringLiteral("virtio-gpu-pci")));
+        QVERIFY(!args.contains(QStringLiteral("virtio-gpu-gl-pci")));
+    }
+
+    void gpuDeviceIsOmittedWhenGpuDisabled()
+    {
+        EmulatorConfig config;
+        config.enableGpu = false;
+        config.enableGl = true;
+
+        EmulatorRunner runner;
+        runner.setConfig(config);
+        const QStringList args = runner.buildArguments();
+
+        QVERIFY(!args.contains(QStringLiteral("virtio-gpu-pci")));
+        QVERIFY(!args.contains(QStringLiteral("virtio-gpu-gl-pci")));
+        QVERIFY(!args.contains(QStringLiteral("egl-headless")));
+    }
+
+    void glFailureFallsBackToSoftwareGpu()
+    {
+        // A core that advertises the GL device but refuses to realize it,
+        // mimicking a host without a usable EGL/OpenGL context.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString stub = dir.filePath(QStringLiteral("bouya-core-stub"));
+        QFile file(stub);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+        file.write(QStringLiteral(
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            "  -accel) echo tcg; exit 0;;\n"
+            "  -netdev) echo user; exit 0;;\n"
+            "  -device) echo 'name \"virtio-gpu-pci\", bus PCI'\n"
+            "           echo 'name \"virtio-gpu-gl-pci\", bus PCI'\n"
+            "           exit 0;;\n"
+            "esac\n"
+            "for a in \"$@\"; do\n"
+            "  if [ \"$a\" = \"virtio-gpu-gl-pci\" ]; then\n"
+            "    echo 'qemu-system-x86_64: -device virtio-gpu-gl-pci: The "
+            "display backend does not have OpenGL support enabled' >&2\n"
+            "    exit 1\n"
+            "  fi\n"
+            "done\n"
+            "sleep 30\n").toUtf8());
+        file.close();
+        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner
+                            | QFile::ReadGroup | QFile::ExeGroup
+                            | QFile::ReadOther | QFile::ExeOther);
+
+        EmulatorConfig config;
+        config.emulatorPath = stub;
+        config.enableGpu = true;
+        config.enableGl = true;
+
+        EmulatorRunner runner;
+        runner.setConfig(config);
+        QVERIFY(runner.start());
+
+        // The first launch fails, the runner retries with the software device.
+        QTRY_VERIFY_WITH_TIMEOUT(runner.softwareGpuFallbackActive(), 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(runner.state(), EmulatorRunner::State::Running,
+                                  15000);
+        QVERIFY(!runner.buildArguments().contains(QStringLiteral("virtio-gpu-gl-pci")));
+        QVERIFY(runner.buildArguments().contains(QStringLiteral("virtio-gpu-pci")));
+
+        runner.stop(2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!runner.isRunning(), 10000);
     }
 
     void virtioDevicesAreOmittedWhenDisabled()

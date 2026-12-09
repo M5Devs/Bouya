@@ -12,9 +12,10 @@ GPLv2-only), so the whole tree stays licence-compatible. See `COPYING`.
 
 - `core/` — trimmed QEMU tree (upstream `qemu.git`) used to build the
   `bouya-core` binary. Pure C, no Qt, no C++.
-- `ui/` — Qt 6 desktop front-end (`bouya`) that drives `bouya-core` over QMP.
-  The sidebar exposes **V-Flash** (inspect / flash an image) and **ROM
-  Manager** (download, prepare, and inject the ARM bridge). See `ui/README.md`.
+- `ui/` — Qt 6 desktop front-end (`bouya`) that drives `bouya-core` over QMP
+  and presents the guest screen in its own window. The sidebar exposes
+  **V-Flash** (inspect / flash an image) and **ROM Manager** (download,
+  prepare, and inject the ARM bridge). See `ui/README.md`.
 - `tools/` — provisioning tools: fetch and unpack a base Android image,
   inject ARM translation, and flash images offline. See `tools/README.md`.
 - `COPYING`, `COPYING.LIB` — GPLv2 / LGPLv2 licences inherited from QEMU.
@@ -32,8 +33,9 @@ The `core/` tree is reduced to what system emulation needs:
   (floppy, IDE, SCSI, legacy NICs) are pruned.
 - Firmware blobs in `pc-bios/` are limited to the x86_64 set.
 
-VirtIO drivers retained: `virtio-gpu`, `virtio-blk`, `virtio-net`,
-`virtio-snd`, `virtio-input`, `virtio-9p`.
+VirtIO drivers retained: `virtio-gpu` (including the virgl-accelerated
+`virtio-gpu-gl-pci`), `virtio-blk`, `virtio-net`, `virtio-snd`,
+`virtio-input`, `virtio-9p`.
 
 VirtFS (9p) is enabled so the host-to-guest shared folder works. The core
 advertises `virtio-9p-pci` only when it is built with `--enable-virtfs`; the
@@ -42,24 +44,50 @@ UI checks for the device before adding the shared folder to the command line.
 ## Building
 
 ```sh
-cd core
-mkdir -p build && cd build
-../configure --target-list=x86_64-softmmu \
-    --enable-virtfs \
-    --enable-slirp \
-    --disable-docs --disable-guest-agent --disable-tools \
-    --disable-sdl --disable-gtk --disable-vnc --disable-opengl \
-    --disable-spice --disable-curl --disable-libssh --disable-usb-redir \
-    --disable-libusb --disable-brlapi --disable-curses --disable-capstone \
-    --disable-numa --disable-replication
-ninja
+.github/scripts/configure-core.sh core core/build
+ninja -C core/build
 ```
 
-The result is `build/bouya-core`. Hardware acceleration is provided by
-WHPX (Windows), KVM (Linux) and HVF (macOS), with TCG as the portable
-fallback; the UI probes `-accel help` and picks the fastest backend the host
-actually exposes. User-mode networking (ADB port forwarding) needs
-`libslirp-dev` at build time and is enabled with `--enable-slirp`.
+The result is `core/build/bouya-core`. The script keeps the pruned flag set in
+one place and detects host GL support: when `libepoxy` and `libvirglrenderer`
+are installed it enables `--enable-opengl --enable-virglrenderer`, otherwise it
+configures the software-only build. Set `BOUYA_TARGETS` to add softmmu targets
+(for example `x86_64-softmmu,arm-softmmu` once the Android ARM64 port lands) and
+`BOUYA_ENABLE_VIRGL=0` to force a build without GL.
+
+```sh
+sudo apt-get install build-essential ninja-build pkg-config \
+    libglib2.0-dev libpixman-1-dev zlib1g-dev libattr1-dev libslirp-dev \
+    libepoxy-dev libvirglrenderer-dev
+```
+
+Hardware acceleration is provided by WHPX (Windows), KVM (Linux) and HVF
+(macOS), with TCG as the portable fallback; the UI probes `-accel help` and
+picks the fastest backend the host actually exposes. User-mode networking (ADB
+port forwarding) needs `libslirp-dev` at build time and is enabled with
+`--enable-slirp`.
+
+### 3D acceleration
+
+Two layers provide GPU acceleration, and either can be absent without breaking
+the build:
+
+1. **Guest GPU** — the core is built with virglrenderer, which adds
+   `virtio-gpu-gl-pci`. The guest's OpenGL ES calls are translated by
+   `virglrenderer` and executed on the host GPU, so OUYA-era 3D titles render
+   on hardware. The UI probes `-device help` and requests
+   `virtio-gpu-gl-pci` only when the device exists; a virgl launch needs a
+   GL-capable display backend, so the core is started with
+   `-display egl-headless` (offscreen EGL, no second window).
+2. **Host presentation** — the UI uploads each captured frame to a texture and
+   draws it with OpenGL in a `QOpenGLWidget`, paced by vsync.
+
+Both steps degrade instead of failing. If the core lacks virgl, or the host
+cannot create a GL context (no DRM render node, a container without EGL, an X
+server without GLX), the runner relaunches with the software `virtio-gpu-pci`
+device, and the UI presents frames through its `QPainter` path. The log says
+which path is in use: `Display: GPU-accelerated presentation.` or
+`Display: software presentation.`
 
 ### Building the Qt front-end
 
@@ -69,7 +97,14 @@ cmake --build ui/build -j"$(nproc)"
 ```
 
 The result is `ui/build/bouya`. It needs Qt 6 (`qt6-base-dev`,
-`qt6-base-dev-tools`, `qt6-qpa-plugins` on Debian/Ubuntu).
+`qt6-base-dev-tools`, `qt6-qpa-plugins`, `libgl1-mesa-dev` on Debian/Ubuntu).
+
+The window mirrors the guest framebuffer by polling QMP `screendump` at the
+display refresh rate, so the core must be able to export its scanout: a
+software `virtio-gpu-pci` scanout can be read back, an accelerated virgl
+scanout cannot. When the guest runs with 3D acceleration the window shows a
+notice instead of the picture; disable *3D acceleration* in Settings to mirror
+the screen. Press **F11** for fullscreen and **Esc** to leave it.
 
 ### Running the core outside the build tree
 

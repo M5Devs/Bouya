@@ -93,6 +93,19 @@ public:
     int sendKey(const QString &qcode, bool down);
 
     /**
+     * Ask the core to write a screenshot of the primary console to *filename*.
+     *
+     * *format* is QMP's image format name ("ppm" by default, "png" when the
+     * core was built with PNG support).  The UI polls this to mirror the guest
+     * framebuffer into its own window; the reply arrives asynchronously, so
+     * the caller must wait for replyReceived() before reading the file.
+     *
+     * Returns the command id, or -1 when the client is not ready.
+     */
+    int screendump(const QString &filename,
+                   const QString &format = QStringLiteral("ppm"));
+
+    /**
      * Send an Android navigation key as a complete press/release pair.
      *
      * Android keys are not QEMU qcodes, so each maps onto the qcode whose
@@ -159,6 +172,14 @@ signals:
      * any JSON type (object, array, string or null).
      */
     void replyReceived(int id, const QJsonValue &result);
+
+    /**
+     * Emitted when the core rejects a command.  *id* is the identifier
+     * returned by sendCommand() (-1 when the error carried none), so a caller
+     * that issues commands in a tight loop can ignore the failures it expects
+     * without filtering human-readable text.
+     */
+    void commandRejected(int id, const QString &message);
 
     /** Emitted for asynchronous events such as RESET or SHUTDOWN. */
     void eventReceived(const QString &event, const QJsonObject &data);

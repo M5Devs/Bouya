@@ -20,19 +20,28 @@
 #ifndef BOUYA_VIEWPORTWIDGET_H
 #define BOUYA_VIEWPORTWIDGET_H
 
+#include <QImage>
 #include <QPixmap>
 #include <QWidget>
 
 class QLabel;
+class QTimer;
+class GlViewport;
 class KeymapperEngine;
 class KeymapperOverlay;
+class DropBorder;
 
 /**
  * The emulator screen.
  *
  * Renders the guest frame (or a placeholder while it is stopped), accepts
- * files dropped onto it and hosts the keymapper overlay.  The widget is
- * deliberately self-contained so the drop routing can be exercised in tests.
+ * files dropped onto it and hosts the keymapper overlay.  Frames are presented
+ * through a GPU-backed GlViewport when OpenGL is available and through a
+ * QPainter blit otherwise.
+ *
+ * Frames arrive faster than the display can show them, so presentation is
+ * paced: the newest frame is kept and older ones are dropped instead of being
+ * queued, which keeps latency low and playback smooth.
  */
 class ViewportWidget : public QWidget
 {
@@ -40,14 +49,33 @@ class ViewportWidget : public QWidget
 
 public:
     explicit ViewportWidget(QWidget *parent = nullptr);
+    ~ViewportWidget() override;
 
     /** Text shown while no guest frame is available. */
     void setPlaceholderText(const QString &text);
 
     /** Display a captured guest frame. */
     void setFrame(const QPixmap &frame);
+    /** Display a captured guest frame without the QPixmap round trip. */
+    void setFrameImage(const QImage &frame);
     /** Drop the current frame and show the placeholder again. */
     void clearFrame();
+
+    /** True when frames are presented through OpenGL rather than QPainter. */
+    bool isAccelerated() const;
+    /**
+     * Disable the GPU path so the QPainter fallback is used.  Used by tests and
+     * by hosts where the platform plugin cannot create a GL context.
+     */
+    void setAcceleratedPresentationEnabled(bool enabled);
+
+    /** Frames actually presented, and frames superseded before presentation. */
+    quint64 presentedFrameCount() const { return m_presentedFrames; }
+    quint64 droppedFrameCount() const { return m_droppedFrames; }
+
+    /** Minimum interval between presentations, derived from the display. */
+    int frameIntervalMs() const { return m_frameIntervalMs; }
+    void setFrameIntervalMs(int intervalMs);
 
     /** The keymapper overlay drawn on top of the screen. */
     KeymapperOverlay *overlay() const { return m_overlay; }
@@ -67,6 +95,8 @@ signals:
     void filesDropped(const QStringList &paths);
     /** Emitted when a drag carrying files enters or leaves the viewport. */
     void dragActiveChanged(bool active);
+    /** Emitted when the presentation path switches between GL and QPainter. */
+    void presentationReady(bool accelerated);
 
     /** Raw mouse press/release with *button* ("left"/"right"/"middle"). */
     void mousePressed(const QString &button);
@@ -91,12 +121,28 @@ private:
     /** Qt button to the keymapper's button name, or an empty string. */
     static QString buttonName(Qt::MouseButton button);
 
+    void ensurePresenter();
+    void schedulePresent();
+    void presentPendingFrame();
+    void syncChildGeometry();
     void syncOverlayGeometry();
+    void setDragBorderVisible(bool visible);
 
     QLabel *m_placeholder = nullptr;
     KeymapperOverlay *m_overlay = nullptr;
+    DropBorder *m_dropBorder = nullptr;
+    GlViewport *m_gl = nullptr;
+    QTimer *m_presentTimer = nullptr;
     KeymapperEngine *m_engine = nullptr;
-    QPixmap m_frame;
+
+    QPixmap m_frame;      ///< QPainter fallback frame.
+    QImage m_pendingFrame; ///< Newest frame waiting for the next present slot.
+    QImage m_lastFrame;    ///< Last presented frame, re-uploaded after a GL reset.
+
+    int m_frameIntervalMs = 16;
+    quint64 m_presentedFrames = 0;
+    quint64 m_droppedFrames = 0;
+    bool m_glEnabled = true;
     bool m_dragActive = false;
     bool m_mouseDown = false;
     QPoint m_lastMousePos;
