@@ -531,6 +531,11 @@ void MainWindow::setupConnections()
     });
 
     if (m_viewport) {
+        // Remote desktops (VNC, Xvfb, RDP) often cannot show the GL surface,
+        // which leaves the viewport black even though frames are arriving.
+        // The painter path blits into the widget and always shows up.
+        if (qEnvironmentVariableIsSet("BOUYA_SOFTWARE_VIEWPORT"))
+            m_viewport->setAcceleratedPresentationEnabled(false);
         connect(m_viewport, &ViewportWidget::presentationReady, this,
                 [this](bool accelerated) {
                     appendLog(accelerated
