@@ -218,6 +218,7 @@ private slots:
 
     // LaunchOptions
     void parsesAFullCommandLine();
+    void bootsFromADiskOrAnIso();
     void rejectsBadOptions();
     void usageMentionsEveryOption();
 
@@ -521,6 +522,40 @@ void TestInput::parsesAFullCommandLine()
     QVERIFY(!options.isEmpty());
 }
 
+void TestInput::bootsFromADiskOrAnIso()
+{
+    QString error;
+    LaunchOptions options = LaunchOptions::parse(
+        { QStringLiteral("--disk"), QStringLiteral("/images/os.qcow2") }, &error);
+    QVERIFY(error.isEmpty());
+    QCOMPARE(options.diskPath, QStringLiteral("/images/os.qcow2"));
+    QVERIFY(options.cdromPath.isEmpty());
+    QVERIFY(!options.isEmpty());
+
+    options = LaunchOptions::parse(
+        { QStringLiteral("--cdrom"), QStringLiteral("/images/os.iso") }, &error);
+    QVERIFY(error.isEmpty());
+    QCOMPARE(options.cdromPath, QStringLiteral("/images/os.iso"));
+
+    options = LaunchOptions::parse(
+        { QStringLiteral("--kernel"), QStringLiteral("/b/kernel"),
+          QStringLiteral("--initrd"), QStringLiteral("/b/initrd.img"),
+          QStringLiteral("--append"), QStringLiteral("root=/dev/ram0") }, &error);
+    QVERIFY(error.isEmpty());
+    QCOMPARE(options.kernelPath, QStringLiteral("/b/kernel"));
+    QCOMPARE(options.initrdPath, QStringLiteral("/b/initrd.img"));
+    QCOMPARE(options.kernelArgs, QStringLiteral("root=/dev/ram0"));
+
+    error.clear();
+    LaunchOptions::parse({ QStringLiteral("--disk") }, &error);
+    QVERIFY(error.contains(QStringLiteral("image path")));
+
+    error.clear();
+    options = LaunchOptions::parse({ QStringLiteral("--software-gpu") }, &error);
+    QVERIFY(error.isEmpty());
+    QVERIFY(options.softwareGpu);
+}
+
 void TestInput::rejectsBadOptions()
 {
     QString error;
@@ -540,7 +575,9 @@ void TestInput::usageMentionsEveryOption()
 {
     const QString usage = LaunchOptions::usage();
     for (const char *option : { "--run", "--obb", "--package", "--fullscreen",
-                                "--profile", "--joystick", "--no-gamepad" }) {
+                                "--profile", "--joystick", "--no-gamepad",
+                                "--disk", "--cdrom", "--kernel", "--initrd",
+                                "--append", "--software-gpu" }) {
         QVERIFY2(usage.contains(QLatin1String(option)), option);
     }
     QVERIFY(usage.contains(QStringLiteral("ouya")));

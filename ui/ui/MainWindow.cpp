@@ -556,6 +556,30 @@ void MainWindow::applyLaunchOptions(const LaunchOptions &options)
             m_viewport->setTouchSwipeEnabled(touchProfile);
     }
 
+    if (!options.diskPath.isEmpty())
+        applyDiskImage(options.diskPath);
+    if (!options.kernelPath.isEmpty() || !options.initrdPath.isEmpty()
+        || !options.kernelArgs.isEmpty()) {
+        m_config.kernel = options.kernelPath;
+        m_config.initrd = options.initrdPath;
+        m_config.append = options.kernelArgs;
+        m_runner->setConfig(m_config);
+        appendLog(tr("Direct boot: %1 %2").arg(options.kernelPath, options.kernelArgs));
+    }
+    if (!options.cdromPath.isEmpty()) {
+        m_config.cdromImage = options.cdromPath;
+        m_runner->setConfig(m_config);
+        appendLog(tr("Boot CD: %1").arg(options.cdromPath));
+    }
+    if (options.softwareGpu) {
+        // Android-x86 has no virgl driver, so its SurfaceFlinger aborts with
+        // "no suitable EGLConfig found" on virtio-gpu; stdvga gives it a
+        // working software EGL path.
+        m_config.enableGpu = false;
+        m_runner->setConfig(m_config);
+        appendLog(tr("GPU: stdvga (software)"));
+    }
+
     // Drive the toggle rather than the window directly so the toolbar button
     // and the sidebar state stay in step with the command line.
     if (options.fullscreen)
@@ -579,6 +603,18 @@ void MainWindow::applyLaunchOptions(const LaunchOptions &options)
         }
         m_bootTimer->start();
         setStatusMessage(tr("Waiting for Android to boot…"));
+    }
+
+    // A boot image or a game on the command line means "start the console";
+    // waiting for the user to press Power would defeat the point.
+    if (!options.apkPath.isEmpty() || !options.diskPath.isEmpty()
+        || !options.cdromPath.isEmpty() || !options.kernelPath.isEmpty()) {
+        if (m_config.diskImage.isEmpty() && m_config.cdromImage.isEmpty()) {
+            appendLog(tr("No boot image: pass --disk or --cdrom, or pick one in "
+                         "Settings."));
+        } else {
+            QTimer::singleShot(0, this, &MainWindow::onPowerClicked);
+        }
     }
 }
 

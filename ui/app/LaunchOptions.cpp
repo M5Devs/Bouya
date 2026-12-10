@@ -27,8 +27,10 @@ constexpr char kVersion[] = "0.2.0";
 
 bool LaunchOptions::isEmpty() const
 {
-    return apkPath.isEmpty() && obbPath.isEmpty() && profile.isEmpty()
-           && joystick.isEmpty() && !fullscreen && !noGamepad;
+    return diskPath.isEmpty() && cdromPath.isEmpty() && kernelPath.isEmpty()
+           && initrdPath.isEmpty() && kernelArgs.isEmpty() && apkPath.isEmpty()
+           && obbPath.isEmpty() && profile.isEmpty() && joystick.isEmpty()
+           && !fullscreen && !noGamepad;
 }
 
 QString LaunchOptions::versionString()
@@ -41,6 +43,11 @@ QString LaunchOptions::usage()
     return QStringLiteral(
         "Usage: bouya [options]\n"
         "\n"
+        "  --disk <image>     boot this disk image (qcow2 or raw)\n"
+        "  --cdrom <iso>      boot an ISO instead of a disk (live mode)\n"
+        "  --kernel <image>   direct boot: kernel for a cooked system image\n"
+        "  --initrd <image>   direct boot: initial ramdisk\n"
+        "  --append <args>    direct boot: kernel command line\n"
         "  --run <apk>        install and start an APK once the guest has booted\n"
         "  --obb <path>       push an OBB file, or every file in a directory\n"
         "  --package <name>   package to start (read from the APK by default)\n"
@@ -48,6 +55,7 @@ QString LaunchOptions::usage()
         "  --profile <name>   gamepad profile: %1\n"
         "  --joystick <dev>   joystick device (default: first /dev/input/js*)\n"
         "  --no-gamepad       do not open a joystick\n"
+        "  --software-gpu     stdvga scanout instead of virtio-gpu (Android-x86)\n"
         "  --version          print the version and exit\n"
         "  --help             print this help and exit\n")
         .arg(GamepadMapper::profileNames().join(QStringLiteral(", ")));
@@ -82,6 +90,26 @@ LaunchOptions LaunchOptions::parse(const QStringList &arguments, QString *error)
             options.fullscreen = true;
         } else if (arg == QLatin1String("--no-gamepad")) {
             options.noGamepad = true;
+        } else if (arg == QLatin1String("--disk") || arg == QLatin1String("--image")) {
+            options.diskPath = value(arg);
+            if (options.diskPath.isEmpty())
+                return fail(QStringLiteral("--disk needs an image path"));
+        } else if (arg == QLatin1String("--cdrom") || arg == QLatin1String("--iso")) {
+            options.cdromPath = value(arg);
+            if (options.cdromPath.isEmpty())
+                return fail(QStringLiteral("--cdrom needs an ISO path"));
+        } else if (arg == QLatin1String("--kernel")) {
+            options.kernelPath = value(arg);
+            if (options.kernelPath.isEmpty())
+                return fail(QStringLiteral("--kernel needs an image path"));
+        } else if (arg == QLatin1String("--initrd")) {
+            options.initrdPath = value(arg);
+            if (options.initrdPath.isEmpty())
+                return fail(QStringLiteral("--initrd needs an image path"));
+        } else if (arg == QLatin1String("--append")) {
+            options.kernelArgs = value(arg);
+            if (options.kernelArgs.isEmpty())
+                return fail(QStringLiteral("--append needs a kernel command line"));
         } else if (arg == QLatin1String("--run") || arg == QLatin1String("--apk")) {
             options.apkPath = value(arg);
             if (options.apkPath.isEmpty())
@@ -103,6 +131,8 @@ LaunchOptions LaunchOptions::parse(const QStringList &arguments, QString *error)
                                 .arg(name, GamepadMapper::profileNames()
                                                .join(QStringLiteral(", "))));
             options.profile = name;
+        } else if (arg == QLatin1String("--software-gpu")) {
+            options.softwareGpu = true;
         } else if (arg == QLatin1String("--joystick")) {
             options.joystick = value(arg);
             if (options.joystick.isEmpty())

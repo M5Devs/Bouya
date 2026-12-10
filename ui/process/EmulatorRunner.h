@@ -36,9 +36,11 @@ struct EmulatorConfig
     int cpuCores = 4;               ///< Number of virtual CPUs.
 
     QString emulatorPath;           ///< Overrides automatic discovery when set.
-    QString diskImage;              ///< Raw disk image backing the guest.
+    QString diskImage;              ///< Disk image backing the guest (qcow2 or raw).
+    QString cdromImage;             ///< ISO booted as a CD-ROM (live media).
     QString kernel;                 ///< Optional kernel image (direct boot).
     QString initrd;                 ///< Optional initial ramdisk.
+    QString append;                 ///< Kernel command line for a direct boot.
     QStringList extraArguments;     ///< Passed through verbatim.
 
     bool enableGpu = true;          ///< virtio-gpu-pci

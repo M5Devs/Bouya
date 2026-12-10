@@ -394,10 +394,19 @@ QStringList EmulatorRunner::buildArguments() const
 
     // Machine and CPU.  Hardware acceleration is chosen at runtime so KVM,
     // WHPX/MSHV and HVF are used where available, with TCG as the fallback.
+    const QString accel = accelerationBackend();
     args << QStringLiteral("-M") << QStringLiteral("q35")
-         << QStringLiteral("-accel") << accelerationBackend()
+         << QStringLiteral("-accel") << accel
          << QStringLiteral("-smp") << QString::number(qMax(1, m_config.cpuCores))
          << QStringLiteral("-m") << QString::number(qMax(128, m_config.ramMb));
+
+    // Android guests fault on the bare qemu64 default: ART's compiled stubs
+    // use SSE4.x/POPCNT and abort inside JNI_CreateJavaVM, which turns the
+    // framework into a crash loop.  TCG therefore gets the full emulated CPU
+    // and hardware acceleration passes the host CPU through.
+    args << QStringLiteral("-cpu")
+         << (accel == QLatin1String("tcg") ? QStringLiteral("max")
+                                           : QStringLiteral("host"));
 
     // A virgl device only realizes behind a GL-capable display backend.
     // "egl-headless" provides an offscreen EGL context without opening a
@@ -422,11 +431,22 @@ QStringList EmulatorRunner::buildArguments() const
         args << QStringLiteral("-kernel") << m_config.kernel;
     if (!m_config.initrd.isEmpty())
         args << QStringLiteral("-initrd") << m_config.initrd;
+    if (!m_config.append.isEmpty())
+        args << QStringLiteral("-append") << m_config.append;
 
-    // Storage.
-    if (!m_config.diskImage.isEmpty())
+    // Storage.  The cooked images are qcow2 while a dd'd disk is raw, so the
+    // format follows the file rather than being assumed.
+    if (!m_config.diskImage.isEmpty()) {
+        const QString fmt = m_config.diskImage.endsWith(QLatin1String(".qcow2"),
+                                                        Qt::CaseInsensitive)
+                                ? QStringLiteral("qcow2")
+                                : QStringLiteral("raw");
         args << QStringLiteral("-drive")
-             << QStringLiteral("file=%1,if=virtio,format=raw").arg(m_config.diskImage);
+             << QStringLiteral("file=%1,if=virtio,format=%2")
+                    .arg(m_config.diskImage, fmt);
+    }
+    if (!m_config.cdromImage.isEmpty())
+        args << QStringLiteral("-cdrom") << m_config.cdromImage;
 
     // Sound needs an explicit backend.  The wav backend writes PCM into a FIFO
     // the front-end plays through QAudioSink; when it is unavailable the
@@ -447,6 +467,10 @@ QStringList EmulatorRunner::buildArguments() const
         args << QStringLiteral("-device")
              << (glGpu ? QStringLiteral("virtio-gpu-gl-pci")
                        : QStringLiteral("virtio-gpu-pci"));
+    else
+        // Without virtio-gpu the guest still needs a scanout: stdvga is the
+        // device Android-x86's SurfaceFlinger falls back to for software EGL.
+        args << QStringLiteral("-vga") << QStringLiteral("std");
     if (m_config.enableSound)
         args << QStringLiteral("-device") << QStringLiteral("virtio-sound-pci,audiodev=snd0");
     if (m_config.enableTablet)

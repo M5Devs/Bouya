@@ -35,6 +35,11 @@
  */
 struct LaunchOptions
 {
+    QString diskPath;     ///< Disk image to boot (qcow2 or raw).
+    QString cdromPath;    ///< ISO to boot from instead of a disk.
+    QString kernelPath;   ///< Kernel for a direct boot of a cooked image.
+    QString initrdPath;   ///< Initial ramdisk for a direct boot.
+    QString kernelArgs;   ///< Kernel command line for a direct boot.
     QString apkPath;      ///< APK to install and start.
     QString obbPath;      ///< OBB file, or a directory of OBB files.
     QString packageName;  ///< Package to start (read from the APK when empty).
@@ -42,6 +47,7 @@ struct LaunchOptions
     QString joystick;     ///< Joystick device path ("/dev/input/js0").
     bool fullscreen = false;
     bool noGamepad = false;
+    bool softwareGpu = false;  ///< stdvga scanout instead of virtio-gpu.
     bool help = false;
     bool version = false;
 
