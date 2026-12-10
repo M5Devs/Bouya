@@ -222,3 +222,24 @@ Qt 6.8.2. `/usr/local/bin/python3` has **no pytest**; use `/usr/bin/python3`.
   failed after `runner.start()`; the tests now stop the guest through a scope
   guard and print the core's `logLine` output when the QMP socket is missing.
 - Runner `XDG_RUNTIME_DIR=/run/user/1001`; the QMP socket lives there.
+
+## Android guest boot (2026-12-10)
+- Android-x86 needs `-cpu max` under TCG (`-cpu host` with KVM/WHPX/HVF):
+  the qemu64 default makes ART abort in `JNI_CreateJavaVM` and the framework
+  crash-loops on the boot splash.
+- virtio-gpu has no guest driver in Android-x86; SurfaceFlinger dies with
+  "no suitable EGLConfig found". `bouya --software-gpu` selects stdvga
+  (`enableGpu=false` -> `-vga std`) and boots cleanly.
+- Boot line that works: `-M q35 -accel tcg -smp 4 -m 2048 -cpu max -kernel
+  images/boot/kernel -initrd images/boot/initrd.img -append "root=/dev/ram0
+  androidboot.selinux=permissive buildvariant=userdebug console=ttyS0"
+  -drive file=<raw>,if=virtio -vga std`.
+- OUYA APKs are ARM-only (`e_machine: 40`); the x86_64 guest needs an ARM
+  translation layer before they can run.
+- Guest adb handshake never completes here; transfer files with `nc` and use
+  `pm install`.
+- Shared fb: 128 B header + 3 x 24 B slots + 3 frames of w*h*4 XRGB8888;
+  read the slot at `write_index`, not the bytes after the header.
+- `ctest` needs `QT_QPA_PLATFORM=offscreen` (no display; xcb wants
+  libxcb-cursor0). X screenshots show the GL viewport black - verify the guest
+  picture from the shared fb file.
