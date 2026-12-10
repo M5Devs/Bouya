@@ -131,7 +131,7 @@ def test_bloat_pass_removes_the_phone_userland(system_image, tmp_path):
 
 
 @requires_e2fsprogs
-def test_default_pass_removes_bloat_and_keeps_console_pieces(system_image, tmp_path):
+def test_bloat_pass_keeps_console_pieces(system_image, tmp_path):
     out = str(tmp_path / "slim.img")
     report = oscook.cook_image(system_image, out, fmt="ext4", bloat=True)
 
@@ -256,7 +256,9 @@ def test_squashfs_output_keeps_console_pieces(system_image, tmp_path):
         stdout=subprocess.PIPE).stdout.decode()
     assert "libhoudini.so" in listing
     assert "surfaceflinger" in listing
-    assert "Gmail2" not in listing
+    # The default pass strips only the first-run wizards, so userland bloat stays.
+    assert "Gmail2" in listing
+    assert "SetupWizard" not in listing
 
 
 @requires_e2fsprogs
