@@ -69,6 +69,18 @@ CONSOLE_CONF = f"{CONSOLE_DIR}/console.conf"
 AUTOBOOT_SCRIPT = f"{CONSOLE_DIR}/autoboot.sh"
 AUTOBOOT_RC = "/system/etc/init/bouya-console.rc"
 GL_SPOOF_ENV = f"{CONSOLE_DIR}/gl-spoof.env"
+FIRST_BOOT_SCRIPT = f"{CONSOLE_DIR}/first-boot.sh"
+FIRST_BOOT_RC = "/system/etc/init/bouya-first-boot.rc"
+
+# A console boots into its launcher, not into a phone's first-run flow.  The
+# wizard apps themselves are removed by :mod:`bouya_tools.oscook`; these
+# properties are the framework's side of the same decision.
+CONSOLE_BOOT_PROPS: dict[str, str] = {
+    "ro.setupwizard.mode": "DISABLED",
+    "ro.setupwizard.wifi_required": "false",
+    "ro.lockscreen.disable.default": "true",
+    "ro.bouya.console": "1",
+}
 
 # OUYA shipped a Tegra 3 (T30L) with 1 GiB of RAM, a 1280x720 panel and
 # GLES 2.0.  Reporting the same identity is what makes THD builds pick their
@@ -164,6 +176,7 @@ def apply_profile(
     before = prop.as_dict()
 
     values = dict(OUYA_TEGRA3_PROPS)
+    values.update(CONSOLE_BOOT_PROPS)
     values["ro.ouya.store.url"] = store_url
     if extra_props:
         values.update(extra_props)
@@ -246,6 +259,57 @@ def write_console_conf(
     return CONSOLE_CONF
 
 
+FIRST_BOOT_BODY = """\
+#!/system/bin/sh
+# Bouya first-boot provisioning, written by tools/ouya_provision.py.
+#
+# The setup wizard apps are stripped from /system and build.prop disables the
+# wizard mode, but the flags the framework checks live in the settings
+# database on /data -- which a cooked image boots as a fresh tmpfs.  Seeding
+# them here, on every boot, is what makes the console come up on the launcher
+# instead of the welcome screen.  Every command is idempotent.
+
+settings put global device_provisioned 1
+settings put secure user_setup_complete 1
+settings put secure user_setup_personalization_state 1
+
+# No lock screen, no screen timeout: a console is always on.
+settings put secure lockscreen.disabled 1
+settings put secure lock_screen_lock_after_timeout 0
+settings put secure screensaver_enabled 0
+settings put system screen_off_timeout 2147483647
+settings put global stay_on_while_plugged_in 7
+locksettings set-disabled true 2>/dev/null
+wm dismiss-keyguard 2>/dev/null
+
+launcher='%LAUNCHER%'
+
+# Android 7.1 cannot pin a default HOME, so the console launcher is started by
+# name.  The image carries no competing HOME app, so no chooser intervenes.
+am start -n "$launcher/.Launcher" >/dev/null 2>&1 \
+    || monkey -p "$launcher" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+"""
+
+FIRST_BOOT_RC_BODY = """\
+# Bouya first-boot provisioning
+on property:sys.boot_completed=1
+    setprop persist.bouya.launcher %LAUNCHER%
+    exec - root root -- /system/bin/sh %SCRIPT%
+"""
+
+
+def write_first_boot(img: Ext4Image, *, launcher: str = DEFAULT_LAUNCHER) -> list[str]:
+    """Write the script and init hook that skip the wizard and lock screen."""
+    img.mkdir_p(CONSOLE_DIR)
+    script = FIRST_BOOT_BODY.replace("%LAUNCHER%", launcher)
+    img.write_file(FIRST_BOOT_SCRIPT, script.encode(), mode=0o755)
+    rc = FIRST_BOOT_RC_BODY.replace("%LAUNCHER%", launcher).replace(
+        "%SCRIPT%", FIRST_BOOT_SCRIPT)
+    img.mkdir_p("/system/etc/init")
+    img.write_file(FIRST_BOOT_RC, rc.encode(), mode=0o644)
+    return [FIRST_BOOT_SCRIPT, FIRST_BOOT_RC]
+
+
 def write_gl_spoof(img: Ext4Image) -> str:
     """Write the guest-side GL override file used by THD titles."""
     img.mkdir_p(CONSOLE_DIR)
@@ -287,6 +351,7 @@ def provision(
         report.files_written.append(AUTOBOOT_SCRIPT)
         report.files_written.append(AUTOBOOT_RC)
         report.files_written.append(write_gl_spoof(img))
+        report.files_written.extend(write_first_boot(img, launcher=launcher))
         if stub_apk:
             report.stub_apk = install_stub_apk(img, stub_apk)
             report.files_written.append(report.stub_apk)

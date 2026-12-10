@@ -146,3 +146,31 @@ example `/usr/bin/python3` on Debian/Ubuntu).
 ## License
 
 GPL-2.0-or-later, matching the rest of Bouya. See `../COPYING`.
+
+## 4. Console cooking
+
+`cook_bouya_os.py` slims a system image and `ouya_provision.py` turns it into a
+console: no first-run wizard, no welcome screen, no lock screen.
+
+```sh
+tools/cook_bouya_os.py --image images/boot.img --out /tmp/bouya-os.img \
+                       --format ext4
+tools/ouya_provision.py --image /tmp/bouya-os.img --launcher com.android.launcher3
+```
+
+The default pass removes the first-run wizards (`SetupWizard`, `Provision`,
+`OneTimeInitializer`, `LineageSetupWizard`, and the Google/Cyanogen variants)
+plus the Android-x86 `Taskbar` shell — a second HOME app would otherwise raise
+the "Select a Home app" chooser on a fresh data partition instead of booting
+into the console launcher. `--bloat` additionally strips the phone/Google/radio
+userland; it is opt-in because that set left the Android-x86 7.1 test image
+spinning on the boot animation.
+
+`ouya_provision.py` sets `ro.setupwizard.mode=DISABLED` (and friends) in
+`build.prop` and writes `/system/etc/init/bouya-first-boot.rc`, which on
+`sys.boot_completed` runs `/system/etc/bouya/first-boot.sh`. That script is
+idempotent and sets `device_provisioned=1`, `user_setup_complete=1`,
+`lockscreen.disabled=1`, a long screen timeout, and starts the launcher.
+
+Note: this image's `adbd` does not complete the ADB handshake with a modern
+host `adb`, so the tools never depend on it. Everything above is offline.

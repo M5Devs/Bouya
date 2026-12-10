@@ -59,6 +59,13 @@ def _system_tree(*, with_required: bool = True, extra: dict[str, str] | None = N
         "/system/priv-app/Bluetooth/Bluetooth.apk": "apk",
         "/system/priv-app/NfcNci/NfcNci.apk": "apk",
         "/system/priv-app/Calendar/Calendar.apk": "apk",
+        # First-run wizards: a console boots into its launcher instead.
+        "/system/priv-app/SetupWizard/SetupWizard.apk": "apk",
+        "/system/priv-app/Provision/Provision.apk": "apk",
+        "/system/priv-app/OneTimeInitializer/OneTimeInitializer.apk": "apk",
+        "/system/priv-app/LineageSetupWizard/LineageSetupWizard.apk": "apk",
+        # A second HOME app would raise the "Select a Home app" chooser.
+        "/system/app/Taskbar/Taskbar.apk": "apk",
         "/system/bin/rild": "elf",
         "/system/lib/libreference-ril.so": "elf",
         "/system/lib/hw/bluetooth.default.so": "elf",
@@ -97,9 +104,36 @@ def system_image(tmp_path):
 
 
 @requires_e2fsprogs
+def test_default_pass_strips_only_the_wizard_family(system_image, tmp_path):
+    out = str(tmp_path / "wizard.img")
+    report = oscook.cook_image(system_image, out, fmt="ext4")
+
+    removed = {os.path.basename(p) for p in report.removed}
+    assert removed == {"SetupWizard", "Provision", "OneTimeInitializer",
+                       "LineageSetupWizard", "Taskbar"}
+
+    with Ext4Image(out) as img:
+        assert img.exists("/system/app/Gmail2")
+        assert img.exists("/system/bin/rild")
+
+
+@requires_e2fsprogs
+def test_bloat_pass_removes_the_phone_userland(system_image, tmp_path):
+    out = str(tmp_path / "bloat.img")
+    report = oscook.cook_image(system_image, out, fmt="ext4", bloat=True)
+
+    removed = {os.path.basename(p) for p in report.removed}
+    assert {"Gmail2", "Dialer", "Bluetooth", "rild"} <= removed
+
+    with Ext4Image(out) as img:
+        assert not img.exists("/system/app/Gmail2")
+        assert not img.exists("/system/bin/rild")
+
+
+@requires_e2fsprogs
 def test_default_pass_removes_bloat_and_keeps_console_pieces(system_image, tmp_path):
     out = str(tmp_path / "slim.img")
-    report = oscook.cook_image(system_image, out, fmt="ext4")
+    report = oscook.cook_image(system_image, out, fmt="ext4", bloat=True)
 
     with Ext4Image(out) as img:
         for gone in (
@@ -138,6 +172,27 @@ def test_default_pass_removes_bloat_and_keeps_console_pieces(system_image, tmp_p
 
 
 @requires_e2fsprogs
+@requires_e2fsprogs
+def test_setup_wizard_family_is_stripped(system_image, tmp_path):
+    report = oscook.cook_image(system_image, str(tmp_path / "out.img"),
+                               fmt="ext4")
+
+    removed = {os.path.basename(p) for p in report.removed}
+    assert {"SetupWizard", "Provision", "OneTimeInitializer",
+            "LineageSetupWizard"} <= removed
+
+    with Ext4Image(str(tmp_path / "out.img")) as img:
+        assert not img.exists("/system/priv-app/SetupWizard")
+        assert not img.exists("/system/priv-app/Provision")
+        assert img.exists("/system/app/Launcher3")
+
+
+def test_bloat_names_cover_every_first_run_wizard():
+    names = {n.lower() for n in oscook.bloat_names()}
+    assert {"setupwizard", "lineage setupwizard".replace(" ", ""),
+            "provision", "onetimeinitializer"} <= names
+
+
 def test_virtio_modules_are_reported_and_kept(system_image, tmp_path):
     report = oscook.cook_image(system_image, str(tmp_path / "slim.img"), fmt="ext4")
     assert report.virtio_modules == [

@@ -81,8 +81,29 @@ PHONE_TABLET: frozenset[str] = frozenset({
     "PhotoTable", "Email", "Exchange2", "QuickSearchBox", "SoundRecorder",
     "SpeechRecorder", "UserDictionaryProvider", "OpenWnn", "PicoTts",
     "VpnDialogs", "CompanionDeviceManager", "ManagedProvisioning",
-    "Provision", "OneTimeInitializer", "FusedLocation", "NetworkRecommendation",
+    "FusedLocation", "NetworkRecommendation",
 })
+
+# First-run wizards.  A console boots straight into its launcher, so these are
+# not merely unwanted: whichever one resolves the HOME intent holds the screen
+# until somebody taps through it, which a gamepad-only box cannot do.
+SETUP_WIZARD: frozenset[str] = frozenset({
+    "SetupWizard",
+    "SetupWizardStub",
+    "LineageSetupWizard",
+    "CyanogenSetupWizard",
+    "Provision",
+    "OneTimeInitializer",
+    "GoogleOneTimeInitializer",
+    "PartnerSetup",
+    "GooglePartnerSetup",
+    "GmsCoreSetup",
+})
+
+# The Android-x86 taskbar shell is a second HOME app.  With two of them and no
+# stored preference a fresh data partition stops at the "Select a Home app"
+# chooser instead of the console launcher, so the shell ships without it.
+CONSOLE_SHELL: frozenset[str] = frozenset({"Taskbar"})
 
 # Radios a console never uses.  Removing the daemons and their HALs also drops
 # the permission XML, so the framework stops advertising the hardware.
@@ -197,8 +218,17 @@ class CookReport:
 
 
 def bloat_names() -> frozenset[str]:
-    """Every app basename the default pass removes."""
-    return GAPPS | PHONE_TABLET | RADIO_APPS
+    """Every app basename the optional ``bloat`` pass removes."""
+    return GAPPS | PHONE_TABLET | RADIO_APPS | SETUP_WIZARD
+
+
+def wizard_names() -> frozenset[str]:
+    """The app basenames the default pass removes.
+
+    The first-run wizards plus the taskbar shell, so a fresh data partition
+    boots into the one remaining launcher with no chooser.
+    """
+    return SETUP_WIZARD | CONSOLE_SHELL
 
 
 def strip_apps(img: Ext4Image, names: frozenset[str], report: CookReport) -> None:
@@ -274,6 +304,7 @@ def cook_image(
     strip_extra: tuple[str, ...] = (),
     keep_extra: tuple[str, ...] = (),
     strict: bool = False,
+    bloat: bool = False,
     workdir: str | None = None,
 ) -> CookReport:
     """Strip *image* in place and write a slimmed copy to *output*.
@@ -281,6 +312,11 @@ def cook_image(
     ``fmt`` is ``qcow2`` (compressed, the default), ``ext4`` (a raw copy of the
     slimmed filesystem) or ``squashfs`` (read-only packing, for a system
     partition that never needs to be written).
+
+    The default pass removes only the first-run wizards.  ``bloat`` adds the
+    phone/Google/radio userland; it is opt-in because removing that set has
+    been observed to leave the Android-x86 7.1 test image spinning on the boot
+    animation, and an image that boots matters more than a small one.
     """
     if fmt not in ("qcow2", "ext4", "squashfs"):
         raise ImageError(f"unsupported output format '{fmt}'")
@@ -288,11 +324,12 @@ def cook_image(
         raise ImageError(f"no such image: {image}")
 
     report = CookReport(source_bytes=os.path.getsize(image), output_format=fmt)
-    names = bloat_names() | {n for n in strip_extra}
+    names = (bloat_names() if bloat else wizard_names()) | set(strip_extra)
 
     with Ext4Image(image, readonly=False) as img:
         strip_apps(img, frozenset(names), report)
-        strip_files(img, RADIO_FILES, report)
+        if bloat:
+            strip_files(img, RADIO_FILES, report)
         for path in keep_extra:
             if img.exists(path):
                 report.kept.append(path)

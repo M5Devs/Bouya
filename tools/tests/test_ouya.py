@@ -174,6 +174,48 @@ def test_console_launcher_files(android_image):
     assert "MESA_GL_VERSION_OVERRIDE=3.3" in gl
 
 
+@requires_e2fsprogs
+def test_first_boot_skips_wizard_and_lock_screen(android_image):
+    with Ext4Image(android_image, readonly=False) as img:
+        paths = ouya.write_first_boot(img, launcher="tv.ouya.console.launcher")
+        img.flush()
+
+    assert paths == [ouya.FIRST_BOOT_SCRIPT, ouya.FIRST_BOOT_RC]
+
+    with Ext4Image(android_image) as img:
+        script = img.read_file(ouya.FIRST_BOOT_SCRIPT).decode()
+        rc = img.read_file(ouya.FIRST_BOOT_RC).decode()
+
+    # Provisioning flags the framework reads before it shows the wizard.
+    assert "settings put global device_provisioned 1" in script
+    assert "settings put secure user_setup_complete 1" in script
+    # No lock screen and no screen timeout on a console.
+    assert "settings put secure lockscreen.disabled 1" in script
+    assert "screen_off_timeout 2147483647" in script
+    assert "locksettings set-disabled true" in script
+    assert "stay_on_while_plugged_in" in script
+    # The console launcher is started by name; no chooser can intervene.
+    assert 'am start -n "$launcher/.Launcher"' in script
+    assert "tv.ouya.console.launcher" in script
+    assert "on property:sys.boot_completed=1" in rc
+    assert ouya.FIRST_BOOT_SCRIPT in rc
+
+
+@requires_e2fsprogs
+def test_profile_disables_the_setup_wizard(android_image):
+    with Ext4Image(android_image, readonly=False) as img:
+        changed = ouya.apply_profile(img)
+        img.flush()
+
+    assert changed["ro.setupwizard.mode"] == "DISABLED"
+    assert changed["ro.lockscreen.disable.default"] == "true"
+
+    with Ext4Image(android_image) as img:
+        prop = BuildProp.from_bytes(img.read_file("/system/build.prop"))
+
+    assert prop.as_dict()["ro.setupwizard.mode"] == "DISABLED"
+
+
 # ---------------------------------------------------------------------------
 # full provision
 # ---------------------------------------------------------------------------

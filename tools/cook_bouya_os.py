@@ -66,6 +66,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="extra app basename to remove (repeatable)")
     p.add_argument("--keep", action="append", default=[], metavar="PATH",
                    help="extra guest path that must survive (repeatable)")
+    p.add_argument("--bloat", action="store_true",
+                   help="also strip the phone/Google/radio userland "
+                        "(experimental: regressed boot on the Android-x86 7.1 "
+                        "test image)")
     p.add_argument("--strict", action="store_true",
                    help="fail when a required component is missing")
     p.add_argument("--list-bloat", action="store_true",
@@ -96,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             strip_extra=tuple(args.strip),
             keep_extra=tuple(args.keep),
             strict=args.strict,
+            bloat=args.bloat,
         )
     except ToolsError as exc:
         print(f"cook_bouya_os: {exc}", file=sys.stderr)
