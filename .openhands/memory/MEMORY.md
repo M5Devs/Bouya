@@ -243,3 +243,19 @@ Qt 6.8.2. `/usr/local/bin/python3` has **no pytest**; use `/usr/bin/python3`.
 - `ctest` needs `QT_QPA_PLATFORM=offscreen` (no display; xcb wants
   libxcb-cursor0). X screenshots show the GL viewport black - verify the guest
   picture from the shared fb file.
+
+## Console cooking (2026-12-09)
+- `tools/cook_bouya_os.py` default pass strips only the first-run wizards plus
+  Android-x86 `Taskbar` (a second HOME app raises the "Select a Home app"
+  chooser). The phone/Google/radio bloat set is `--bloat`, opt-in, because it
+  left the Android-x86 7.1 image on the boot animation.
+- `tools/ouya_provision.py` writes `ro.setupwizard.mode=DISABLED`,
+  `ro.setupwizard.wifi_required=false`, `ro.lockscreen.disable.default=true` and
+  `/system/etc/init/bouya-first-boot.rc` -> `first-boot.sh` (device_provisioned,
+  user_setup_complete, lockscreen.disabled, long timeout, `am start` launcher).
+- Guest `adbd` never completes the ADB handshake; never depend on adb. Drive the
+  guest with QMP `input-send-event` on a headless core (virtio-tablet, abs
+  0..32767) - the Qt window does not forward mouse input in
+  `BOUYA_SOFTWARE_VIEWPORT` mode. Preinstall ROMs into `/system/app/<N>/<N>.apk`.
+- Cooked Android-x86 7.1 boots to Launcher3 in ~9-11 min under TCG; Thrusty
+  Tubes (preinstalled) runs to its title screen.
